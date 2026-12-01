@@ -20,3 +20,14 @@ def test_mutation_evidence(tmp_path,killed,suspicious,survived,failures,expected
     log.write_text(f'10/10 🎉 {killed} ⏰ 0 🤔 {suspicious} 🙁 {survived} 🔇 0',encoding='utf-8')
     result = subprocess.run([sys.executable,str(CHECKER),str(xml),str(log)],capture_output=True,text=True)
     assert result.returncode == expected, result.stdout + result.stderr
+
+@pytest.mark.parametrize("survivor,suspect,expected", [(1,2,0),(2,1,1),(1,1,1),(1,21,1)])
+def test_individual_mutation_reconciliation(tmp_path,survivor,suspect,expected):
+    xml=tmp_path/"mutation.xml"
+    log=tmp_path/"progress.txt"
+    report=tmp_path/"results.txt"
+    xml.write_text("<testsuites>"+''.join(f'<testcase name="Mutant #{i}">'+("<failure/>" if i==1 else "")+"</testcase>" for i in range(1,21))+"</testsuites>")
+    log.write_text("20/20 🎉 18 ⏰ 0 🤔 1 🙁 1 🔇 0",encoding="utf-8")
+    report.write_text(f"Suspicious 🤔 (1)\n\n---- scripts/audit.py (1) ----\n\n{suspect}\n\nSurvived 🙁 (1)\n\n---- scripts/audit.py (1) ----\n\n{survivor}\n",encoding="utf-8")
+    result=subprocess.run([sys.executable,str(CHECKER),str(xml),str(log),str(report)],capture_output=True,text=True)
+    assert result.returncode==expected,result.stdout+result.stderr
