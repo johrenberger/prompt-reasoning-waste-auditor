@@ -9,8 +9,16 @@ def require(ok, msg):
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 
 def validate(text, inventory):
+    require(isinstance(text,str) and isinstance(inventory,dict) and set(inventory)=={'baseline_sha256','instructions'},'invalid inventory schema')
     require(inventory['baseline_sha256']==digest(text),'baseline mismatch')
-    rows=inventory['instructions']; require(isinstance(rows,list) and len(rows)<=10000,'inventory ceiling'); ids={r['id'] for r in rows}
+    rows=inventory['instructions']; require(isinstance(rows,list) and len(rows)<=10000,'inventory ceiling');
+    for r in rows:
+        require(isinstance(r,dict) and set(r)=={'id','start','end','text','status','dependencies'},'invalid instruction schema')
+        require(isinstance(r['id'],str) and bool(r['id']) and isinstance(r['text'],str) and isinstance(r['status'],str),'invalid instruction types')
+        require(type(r['start'])==type(r['end'])==int,'invalid offsets')
+        ds=r['dependencies']
+        require(isinstance(ds,list) and all(isinstance(d,str) for d in ds) and len(ds)==len(set(ds)),'invalid dependency types')
+    ids={r['id'] for r in rows}
     require(len(ids)==len(rows),'duplicate IDs')
     end=0
     for r in sorted(rows,key=lambda r:r['start']):
@@ -36,6 +44,8 @@ def validate(text, inventory):
 
 def patch(text, inventory, edits, *, approval, signature, trusted_key):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    require(isinstance(approval,dict) and set(approval)=={'baseline_sha256','inventory_sha256','protected_spans'},'invalid approval schema')
+    require(isinstance(edits,list) and len(edits)<=10000,'invalid edits')
     payload=json.dumps(approval,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()
     Ed25519PublicKey.from_public_bytes(trusted_key).verify(signature,payload)
     require(approval["baseline_sha256"]==digest(text),"approval baseline mismatch")
@@ -43,10 +53,11 @@ def patch(text, inventory, edits, *, approval, signature, trusted_key):
     protected=approval["protected_spans"]
     require(isinstance(protected,list),"invalid protected spans")
     for span in protected:
-        require(len(span)==2 and all(type(x)==int for x in span) and 0<=span[0]<span[1]<=len(text),"invalid protected span")
+        require(isinstance(span,list) and len(span)==2 and all(type(x)==int for x in span) and 0<=span[0]<span[1]<=len(text),"invalid protected span")
     rows=validate(text,inventory); seen=set(); changes=[]
     referenced={d for r in rows.values() for d in r['dependencies']}
     for e in edits:
+        require(isinstance(e,dict) and set(e)=={'id','replacement'} and isinstance(e['id'],str),'invalid edit schema')
         k=e['id']; require(k in rows and k not in seen,'unknown/duplicate edit');seen.add(k)
         r=rows[k]; require(r['status']=='TESTABLE' and not r['dependencies'] and k not in referenced,'protected or dependent edit')
         require(isinstance(e['replacement'],str),'replacement must be text')
@@ -59,6 +70,7 @@ def schedule(tasks,models,variants,reps,seed,max_runs=480,experiment_id="plannin
     require(type(reps)==int and type(max_runs)==int and 0<max_runs<=100000,"invalid ceiling")
     require(all(isinstance(x,list) and all(isinstance(v,str) and v for v in x) for x in (tasks,models,variants)),"invalid dimensions")
     require(len(tasks)*len(models)*len(variants)*reps<=max_runs,"run ceiling exceeded")
+    require(type(seed)==int and isinstance(experiment_id,str) and bool(experiment_id),'invalid experiment identity')
     namespace=digest(json.dumps([experiment_id,tasks,models,variants,reps,seed]))
     require(all(len(x)==len(set(x)) and x for x in (tasks,models,variants)) and reps>0,'invalid design')
     rng=random.Random(seed); blocks=list(itertools.product(tasks,models,range(1,reps+1)));rng.shuffle(blocks);out=[]
@@ -72,7 +84,18 @@ def economics(audit,baseline,optimized):
     saving=baseline-optimized
     return {'saving_per_success':saving,'break_even_successes':math.ceil(audit/saving) if saving>0 else None}
 
-def read(p):return Path(p).read_bytes().decode('utf-8')
+def workspace_path(p):
+    import os
+    root=Path(os.environ.get('AUDITOR_WORKSPACE',os.getcwd())).resolve(strict=True)
+    target=Path(p).resolve()
+    require(target.is_relative_to(root),'path outside workspace')
+    return target
+
+def read(p):
+    with workspace_path(p).open('rb') as stream:
+        data=stream.read(8_388_609)
+    require(len(data)<=8_388_608,'input too large')
+    return data.decode('utf-8')
 def load(p):return json.loads(read(p))
 def main():
     p=argparse.ArgumentParser();s=p.add_subparsers(dest='cmd',required=True)
@@ -87,9 +110,9 @@ def main():
         import os
         key=bytes.fromhex(os.environ['AUDITOR_TRUSTED_PUBLIC_KEY'])
         result=patch(read(a.baseline),load(a.inventory),load(a.edits),approval=load(a.approval),signature=bytes.fromhex(read(a.signature).strip()),trusted_key=key)
-        with Path(a.output).open('xb') as out:out.write(result.encode())
+        with workspace_path(a.output).open('xb') as out:out.write(result.encode())
     elif a.cmd=='schedule':
         result=schedule(**load(a.manifest))
-        with Path(a.output).open('x') as out:out.write(json.dumps(result,indent=2))
+        with workspace_path(a.output).open('x') as out:out.write(json.dumps(result,indent=2))
     else:print(json.dumps(economics(a.audit,a.baseline,a.optimized)))
 if __name__=='__main__':main()
