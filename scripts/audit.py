@@ -1,7 +1,10 @@
 """Deterministic local utilities; Python 3.10+, standard library only."""
 import argparse, hashlib, json, random, itertools, math
+import os
+import stat
 from bisect import bisect_left
 from collections import deque
+from contextlib import contextmanager
 from pathlib import Path
 
 MAX_PATCH_BYTES = 8_388_608
@@ -104,15 +107,45 @@ def economics(audit,baseline,optimized):
     saving=baseline-optimized
     return {'saving_per_success':saving,'break_even_successes':math.ceil(audit/saving) if saving>0 else None}
 
-def workspace_path(p):
-    import os
-    root=Path(os.environ.get('AUDITOR_WORKSPACE',os.getcwd())).resolve(strict=True)
+def workspace_root():
+    return Path(os.environ.get('AUDITOR_WORKSPACE', os.getcwd())).resolve(strict=True)
+
+def workspace_path(p, root=None):
+    if root is None:
+        root = workspace_root()
     target=Path(p).resolve()
     require(target.is_relative_to(root),'path outside workspace')
     return target
 
+@contextmanager
+def workspace_file(p, mode):
+    # Keep each lookup relative to a directory descriptor and refuse links
+    # introduced after workspace_path resolves the original path.
+    root = workspace_root()
+    parts = workspace_path(p, root).relative_to(root).parts
+    require(parts, 'workspace file required')
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory = os.open(root, directory_flags)
+    try:
+        for component in parts[:-1]:
+            child = os.open(component, directory_flags, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        flags = os.O_RDONLY if mode == 'rb' else os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        fd = os.open(parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=directory)
+        try:
+            info = os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode), 'workspace file must be regular')
+            require(info.st_nlink == 1, 'workspace file must have one link')
+            with os.fdopen(fd, mode, closefd=False) as stream:
+                yield stream
+        finally:
+            os.close(fd)
+    finally:
+        os.close(directory)
+
 def read(p):
-    with workspace_path(p).open('rb') as stream:
+    with workspace_file(p, 'rb') as stream:
         data=stream.read(8_388_609)
     require(len(data)<=8_388_608,'input too large')
     return data.decode('utf-8')
@@ -127,12 +160,11 @@ def main():
     a=p.parse_args()
     if a.cmd=='validate':validate(read(a.baseline),load(a.inventory));print('PASS')
     elif a.cmd=='patch':
-        import os
         key=bytes.fromhex(os.environ['AUDITOR_TRUSTED_PUBLIC_KEY'])
         result=patch(read(a.baseline),load(a.inventory),load(a.edits),approval=load(a.approval),signature=bytes.fromhex(read(a.signature).strip()),trusted_key=key)
-        with workspace_path(a.output).open('xb') as out:out.write(result.encode())
+        with workspace_file(a.output, 'wb') as out:out.write(result.encode())
     elif a.cmd=='schedule':
         result=schedule(**load(a.manifest))
-        with workspace_path(a.output).open('x') as out:out.write(json.dumps(result,indent=2))
+        with workspace_file(a.output, 'w') as out:out.write(json.dumps(result,indent=2))
     else:print(json.dumps(economics(a.audit,a.baseline,a.optimized)))
 if __name__=='__main__':main()

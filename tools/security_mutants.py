@@ -18,6 +18,8 @@ MUTANTS = {
     "incoming_dependency": ("r['status']=='TESTABLE' and not r['dependencies'] and k not in referenced", "r['status']=='TESTABLE' and not r['dependencies']"),
     "run_ceiling": ('require(len(tasks)*len(models)*len(variants)*reps<=max_runs,"run ceiling exceeded")', "pass"),
     "workspace": ("require(target.is_relative_to(root),'path outside workspace')", "pass"),
+    "hardlink": ("require(info.st_nlink == 1, 'workspace file must have one link')", "pass"),
+    "regular_file": ("require(stat.S_ISREG(info.st_mode), 'workspace file must be regular')", "pass"),
     "input_ceiling": ("require(len(data)<=8_388_608,'input too large')", "pass"),
     "cycle": ("require(visited==len(graph),'dependency cycle')", "pass"),
 }
@@ -32,7 +34,9 @@ WITNESSES = {
     "protected_status": ("Tests::test_protected", "ValueError not raised"),
     "incoming_dependency": ("Tests::test_dependency", "ValueError not raised"),
     "run_ceiling": ("test_run_ceiling", "DID NOT RAISE"),
-    "workspace": ("test_workspace", "DID NOT RAISE"),
+    "workspace": ("test_workspace_boundaries", "DID NOT RAISE"),
+    "hardlink": ("test_hardlink_input_rejected", "DID NOT RAISE"),
+    "regular_file": ("test_fifo_input_rejected", "DID NOT RAISE"),
     "input_ceiling": ("test_workspace_boundaries", "DID NOT RAISE"),
     "cycle": ("test_deep_dependency_chain", "DID NOT RAISE"),
 }

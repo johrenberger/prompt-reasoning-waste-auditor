@@ -312,3 +312,39 @@ def test_protected_span_count_ceiling(monkeypatch):
     text = 'abc'
     inv = inventory_for(text)
     exact_error('invalid protected spans', patch, text, inv, [], **signed(text, inv, [[0, 1], [1, 2]]))
+
+
+def test_hardlink_input_rejected(tmp_path, monkeypatch):
+    import os
+
+    root = tmp_path / 'root'
+    root.mkdir()
+    monkeypatch.setenv('AUDITOR_WORKSPACE', str(root))
+    outside = tmp_path / 'outside'
+    outside.write_text('fixture')
+    link = root / 'hardlink'
+    os.link(outside, link)
+    exact_error('workspace file must have one link', read, link)
+
+
+def test_fifo_input_rejected(tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.setenv('AUDITOR_WORKSPACE', str(tmp_path))
+    pipe = tmp_path / 'pipe'
+    os.mkfifo(pipe)
+    exact_error('workspace file must be regular', read, pipe)
+
+
+def test_workspace_nested_paths(tmp_path, monkeypatch):
+    from audit import workspace_file
+
+    monkeypatch.setenv('AUDITOR_WORKSPACE', str(tmp_path))
+    folder = tmp_path / 'nested'
+    folder.mkdir()
+    path = folder / 'data'
+    with workspace_file(path, 'w') as stream:
+        stream.write('fixture')
+    assert read(path) == 'fixture'
+    assert path.stat().st_mode & 0o777 == 0o600
+    exact_error('workspace file required', read, tmp_path)
