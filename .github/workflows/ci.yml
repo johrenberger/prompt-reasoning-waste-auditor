@@ -43,3 +43,5 @@ jobs:
           if failed:
               raise SystemExit('Below 90%: ' + ', '.join(failed))
           PY
+      - name: Security-critical mutation gate
+        run: python tools/security_mutants.py
