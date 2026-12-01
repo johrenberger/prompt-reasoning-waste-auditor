@@ -239,3 +239,49 @@ def test_workspace_boundaries(tmp_path,monkeypatch):
     monkeypatch.setenv('AUDITOR_WORKSPACE',str(tmp_path/'missing'))
     with pytest.raises(FileNotFoundError):
         workspace_path(p)
+
+def test_signed_inventory_relabeling():
+    text='abc'
+    inv=inventory_for(text)
+    inv['instructions'][0]['status']='PROTECTED'
+    auth=signed(text,inv)
+    inv['instructions'][0]['status']='TESTABLE'
+    exact_error('approval inventory mismatch',patch,text,inv,[dict(id='0',replacement='')],**auth)
+
+def test_deep_dependency_chain():
+    text='x'*2000
+    inv=inventory_for(text)
+    for i in range(1,2000):
+        inv['instructions'][i]['dependencies']=[str(i-1)]
+    assert len(validate(text,inv))==2000
+    inv['instructions'][0]['dependencies']=['1999']
+    exact_error('dependency cycle',validate,text,inv)
+
+def test_schedule_rejects_before_allocation(monkeypatch):
+    import audit
+    def forbidden(*args,**kwargs):
+        pytest.fail('allocation attempted before ceiling validation')
+    monkeypatch.setattr(audit.itertools,'product',forbidden)
+    exact_error('run ceiling exceeded',schedule,['T'],['M'],['V'],10**12,1)
+
+def test_cli_output_authority(tmp_path,monkeypatch):
+    import audit
+    root=tmp_path/'workspace'
+    root.mkdir()
+    monkeypatch.setenv('AUDITOR_WORKSPACE',str(root))
+    manifest=root/'manifest.json'
+    manifest.write_text(json.dumps(dict(tasks=['T'],models=['M'],variants=['V'],reps=1,seed=1)))
+    outside=tmp_path/'outside'
+    outside.write_text('unchanged')
+    link=root/'link'
+    link.symlink_to(outside)
+    for target in (outside,link,root/'..'/'outside'):
+        monkeypatch.setattr(sys,'argv',['audit','schedule',str(manifest),str(target)])
+        exact_error('path outside workspace',audit.main)
+        assert outside.read_text()=='unchanged'
+    existing=root/'existing'
+    existing.write_text('unchanged')
+    monkeypatch.setattr(sys,'argv',['audit','schedule',str(manifest),str(existing)])
+    with pytest.raises(FileExistsError):
+        audit.main()
+    assert existing.read_text()=='unchanged'
