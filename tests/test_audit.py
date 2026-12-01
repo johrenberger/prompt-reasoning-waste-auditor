@@ -285,3 +285,30 @@ def test_cli_output_authority(tmp_path,monkeypatch):
     with pytest.raises(FileExistsError):
         audit.main()
     assert existing.read_text()=='unchanged'
+
+def test_patch_output_byte_ceiling(monkeypatch):
+    import audit
+
+    monkeypatch.setattr(audit, 'MAX_PATCH_BYTES', 4)
+    inv = inventory_for()
+    edits = [dict(id='0', replacement='éé'), dict(id='2', replacement='')]
+    exact_error('patch output too large', approved_patch, 'abc', inv, edits)
+    edits.append(dict(id='1', replacement=''))
+    assert approved_patch('abc', inv, edits) == 'éé'
+
+
+def test_nested_protected_spans():
+    text = 'abcdef'
+    inv = inventory_for(text)
+    auth = signed(text, inv, [[2, 3], [0, 5]])
+    exact_error('approved protected span', patch, text, inv, [dict(id='4', replacement='')], **auth)
+    assert patch(text, inv, [dict(id='5', replacement='')], **auth) == 'abcde'
+
+
+def test_protected_span_count_ceiling(monkeypatch):
+    import audit
+
+    monkeypatch.setattr(audit, 'MAX_PROTECTED_SPANS', 1)
+    text = 'abc'
+    inv = inventory_for(text)
+    exact_error('invalid protected spans', patch, text, inv, [], **signed(text, inv, [[0, 1], [1, 2]]))

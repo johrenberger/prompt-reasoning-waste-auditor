@@ -1,7 +1,11 @@
 """Deterministic local utilities; Python 3.10+, standard library only."""
 import argparse, hashlib, json, random, itertools, math
+from bisect import bisect_left
 from collections import deque
 from pathlib import Path
+
+MAX_PATCH_BYTES = 8_388_608
+MAX_PROTECTED_SPANS = 10_000
 
 def require(ok, msg):
     if not ok: raise ValueError(msg)
@@ -46,25 +50,41 @@ def patch(text, inventory, edits, *, approval, signature, trusted_key):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     require(isinstance(approval,dict) and set(approval)=={'baseline_sha256','inventory_sha256','protected_spans'},'invalid approval schema')
     require(isinstance(edits,list) and len(edits)<=10000,'invalid edits')
+    protected=approval["protected_spans"]
+    require(isinstance(protected,list) and len(protected)<=MAX_PROTECTED_SPANS,"invalid protected spans")
     payload=json.dumps(approval,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()
     Ed25519PublicKey.from_public_bytes(trusted_key).verify(signature,payload)
     require(approval["baseline_sha256"]==digest(text),"approval baseline mismatch")
     require(approval["inventory_sha256"]==digest(json.dumps(inventory,sort_keys=True,separators=(",",":"),ensure_ascii=False)),"approval inventory mismatch")
-    protected=approval["protected_spans"]
-    require(isinstance(protected,list),"invalid protected spans")
     for span in protected:
         require(isinstance(span,list) and len(span)==2 and all(type(x)==int for x in span) and 0<=span[0]<span[1]<=len(text),"invalid protected span")
+    # Prefix maxima retain overlap information even for nested signed spans.
+    starts = []
+    ends = []
+    for start, end in sorted(protected):
+        starts.append(start)
+        ends.append(max(end, ends[-1]) if ends else end)
     rows=validate(text,inventory); seen=set(); changes=[]
+    output_bytes = len(text.encode())
     referenced={d for r in rows.values() for d in r['dependencies']}
     for e in edits:
         require(isinstance(e,dict) and set(e)=={'id','replacement'} and isinstance(e['id'],str),'invalid edit schema')
         k=e['id']; require(k in rows and k not in seen,'unknown/duplicate edit');seen.add(k)
         r=rows[k]; require(r['status']=='TESTABLE' and not r['dependencies'] and k not in referenced,'protected or dependent edit')
         require(isinstance(e['replacement'],str),'replacement must be text')
-        require(not any(r['start']<z and a<r['end'] for a,z in protected),'approved protected span')
-        changes.append((r['start'],r['end'],e['replacement']))
-    for a,b,s in sorted(changes,reverse=True):text=text[:a]+s+text[b:]
-    return text
+        start, end = r['start'], r['end']
+        index = bisect_left(starts, end)
+        require(index == 0 or ends[index - 1] <= start, 'approved protected span')
+        output_bytes += len(e['replacement'].encode()) - len(r['text'].encode())
+        changes.append((start, end, e['replacement']))
+    require(output_bytes <= MAX_PATCH_BYTES, 'patch output too large')
+    pieces = []
+    cursor = 0
+    for start, end, replacement in sorted(changes):
+        pieces.extend((text[cursor:start], replacement))
+        cursor = end
+    pieces.append(text[cursor:])
+    return ''.join(pieces)
 
 def schedule(tasks,models,variants,reps,seed,max_runs=480,experiment_id="planning"):
     require(type(reps)==int and type(max_runs)==int and 0<max_runs<=100000,"invalid ceiling")

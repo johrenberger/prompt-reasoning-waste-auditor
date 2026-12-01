@@ -7,3 +7,12 @@ Economics: `python scripts/audit.py economics 100 4 3` (costs per verified succe
 Self-benchmark: freeze original auditor and package hashes, select 20 independent audit tasks with hidden required findings and protected constraints, use two pinned models and three repetitions per condition (240 runs for two architectures). Measure all loaded context, tool costs, correctness and latency. Use external harness and unseen-task confirmation. No model benchmark has been run.
 
 Patch approval must be signed by an independent authority using Ed25519 over UTF-8 JSON with sorted keys, compact separators and ensure_ascii=False. Approval contains baseline_sha256, inventory_sha256 (same canonical JSON encoding), and protected_spans (zero-based half-open character offsets). The trusted supervisor provisions AUDITOR_TRUSTED_PUBLIC_KEY as raw 32-byte public key hex; signature.hex contains the signature hex. Never allow the proposing agent to choose the trusted key or modify the verifier. CLI alone is not a sandbox. Scheduling is planning only, not authorization to spend; runtime budget enforcement and workspace isolation remain pending.
+
+Patch results are limited to 8 MiB of UTF-8, and signed approvals may contain
+up to 10,000 protected spans. The verifier checks overlapping and nested
+protected spans and measures the final output before assembling it.
+
+CI requires complete mutation progress, XML, and results evidence for the
+same run. Suspicious mutants count against the score. Timed-out, skipped, or
+inconsistent results fail the gate. Each explicit security mutant must
+trigger the expected failure in its designated regression test.
