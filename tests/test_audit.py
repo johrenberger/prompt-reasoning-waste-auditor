@@ -42,7 +42,7 @@ class Tests(unittest.TestCase):
             def run(*args):
                 from types import SimpleNamespace
                 out=io.StringIO()
-                with mock_patch.object(sys,'argv',[str(script),*map(str,args)]), redirect_stdout(out):
+                with mock_patch.dict(__import__('os').environ,{'AUDITOR_WORKSPACE':str(root)}), mock_patch.object(sys,'argv',[str(script),*map(str,args)]), redirect_stdout(out):
                     runpy.run_path(str(script),run_name='__main__')
                 return SimpleNamespace(stdout=out.getvalue())
             self.assertEqual(run('validate',baseline,inv).stdout.strip(),'PASS')
@@ -78,3 +78,26 @@ def test_signed_protection():
 def test_run_ceiling():
     with pytest.raises(ValueError,match='run ceiling'):schedule(['T'],['M'],['V'],481,1)
     assert schedule(['T'],['M'],['V'],1,1,experiment_id='a')!=schedule(['T'],['M'],['V'],1,1,experiment_id='b')
+
+@pytest.mark.parametrize('bad',[None,{}, {'baseline_sha256':'x','instructions':[]}])
+def test_invalid_inventory(bad):
+    with pytest.raises(ValueError):validate('abc',bad)
+
+@pytest.mark.parametrize('field,value',[('id',[]),('start',True),('dependencies',['x','x']),('dependencies',None),('status',[])])
+def test_invalid_instruction(field,value):
+    inv=dict(baseline_sha256=digest('abc'),instructions=[dict(id='a',start=0,end=3,text='abc',status='TESTABLE',dependencies=[])])
+    inv['instructions'][0][field]=value
+    with pytest.raises(ValueError):validate('abc',inv)
+
+def test_workspace(tmp_path,monkeypatch):
+    root=tmp_path/'root';root.mkdir()
+    monkeypatch.setenv('AUDITOR_WORKSPACE',str(root))
+    outside=tmp_path/'outside';outside.write_text('secret')
+    (root/'link').symlink_to(outside)
+    for path in (outside,root/'link',root/'..'/'outside'):
+        with pytest.raises(ValueError,match='outside workspace'):read(path)
+    large=root/'large';large.write_bytes(b'x'*8388609)
+    with pytest.raises(ValueError,match='too large'):read(large)
+
+def test_invalid_seed():
+    with pytest.raises(ValueError):schedule(['T'],['M'],['V'],1,True)
