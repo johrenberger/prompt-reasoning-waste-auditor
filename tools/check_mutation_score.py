@@ -15,6 +15,13 @@ if not total or done != population or population != total or killed + timeout + 
     raise SystemExit("Incomplete mutation accounting")
 if len({case.get("name") for case in cases}) != total:
     raise SystemExit("Duplicate mutation cases")
+failures = sum(case.find("failure") is not None for case in cases)
+errors = sum(case.find("error") is not None for case in cases)
+omitted = sum(case.find("skipped") is not None for case in cases)
+if failures != survived or errors or omitted or timeout or skipped:
+    raise SystemExit("Contradictory or inconclusive mutation evidence")
+if any(not re.fullmatch(r"Mutant #\d+", case.get("name", "")) for case in cases):
+    raise SystemExit("Invalid mutation identity")
 print(f"Confirmed mutation score: {killed}/{total} ({100*killed/total:.2f}%)")
 if killed * 100 < total * 90:
     raise SystemExit("Mutation score below 90%")
