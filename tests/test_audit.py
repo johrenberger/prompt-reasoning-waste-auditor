@@ -120,3 +120,122 @@ def test_wrong_signer():
     auth['trusted_key']=Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)
     with pytest.raises(InvalidSignature):
         patch(text,inv,[],**auth)
+
+def exact_error(message, fn, *args, **kwargs):
+    with pytest.raises(ValueError) as exc:
+        fn(*args, **kwargs)
+    assert str(exc.value) == message
+
+def inventory_for(text='abc'):
+    return dict(baseline_sha256=digest(text), instructions=[
+        dict(id=str(i), start=i, end=i+1, text=c, status='TESTABLE', dependencies=[])
+        for i,c in enumerate(text)])
+
+def test_inventory_boundaries():
+    text='x'*10000
+    inv=inventory_for(text)
+    assert len(validate(text,inv))==10000
+    text+='x'
+    exact_error('inventory ceiling',validate,text,inventory_for(text))
+    inv=inventory_for()
+    inv['instructions']=()
+    exact_error('inventory ceiling',validate,'abc',inv)
+    exact_error('invalid inventory schema',validate,'abc',{})
+    exact_error('baseline mismatch',validate,'xyz',inventory_for())
+
+@pytest.mark.parametrize('field,value,message',[
+    ('extra',1,'invalid instruction schema'),('id','','invalid instruction types'),
+    ('text',None,'invalid instruction types'),('end',True,'invalid offsets'),
+    ('dependencies',[1],'invalid dependency types'),('id','1','duplicate IDs'),
+    ('end',0,'invalid/overlapping spans'),('start',-1,'invalid/overlapping spans'),
+    ('end',4,'invalid/overlapping spans'),('text','z','span mismatch'),
+    ('status','UNKNOWN','invalid status'),('dependencies',['missing'],'invalid dependency'),
+    ('dependencies',['0'],'invalid dependency')])
+def test_inventory_rejections(field,value,message):
+    inv=inventory_for()
+    inv['instructions'][0][field]=value
+    exact_error(message,validate,'abc',inv)
+
+@pytest.mark.parametrize('status',['TESTABLE','PROTECTED','DEPENDENT','UNRESOLVED','CONDITIONAL'])
+def test_valid_status(status):
+    inv=inventory_for()
+    inv['instructions'][0]['status']=status
+    assert validate('abc',inv)['0']['status']==status
+
+def test_dependency_dag():
+    inv=inventory_for()
+    inv['instructions'][2]['dependencies']=['0','1']
+    inv['instructions'][1]['dependencies']=['0']
+    assert set(validate('abc',inv))=={'0','1','2'}
+    exact_error('protected or dependent edit',approved_patch,'abc',inv,[dict(id='2',replacement='')])
+    inv['instructions'][0]['dependencies']=['2']
+    exact_error('dependency cycle',validate,'abc',inv)
+
+def test_edit_boundaries():
+    inv=inventory_for()
+    for edits in ((),[{}]*10001):
+        exact_error('invalid edits',approved_patch,'abc',inv,edits)
+    for edits,msg in [
+        ([dict(id='0',replacement='',extra=1)],'invalid edit schema'),
+        ([dict(id='missing',replacement='')],'unknown/duplicate edit'),
+        ([dict(id='0',replacement='')]*2,'unknown/duplicate edit'),
+        ([dict(id='0',replacement=1)],'replacement must be text')]:
+        exact_error(msg,approved_patch,'abc',inv,edits)
+    assert approved_patch('abc',inv,[dict(id='0',replacement='long'),dict(id='2',replacement='')])=='longb'
+    text='x'*10000
+    assert approved_patch(text,inventory_for(text),[dict(id=str(i),replacement='') for i in range(10000)])==''
+
+def test_signed_boundaries():
+    inv=inventory_for('ébc')
+    auth=signed('ébc',inv,[[1,2]])
+    assert patch('ébc',inv,[dict(id='0',replacement='A'),dict(id='2',replacement='C')],**auth)=='AbC'
+    exact_error('approved protected span',patch,'ébc',inv,[dict(id='1',replacement='')],**auth)
+    for spans in ([[0,0]],[[0,4]],[[-1,1]],[[True,2]],[[0]],['ab']):
+        exact_error('invalid protected span',patch,'ébc',inv,[],**signed('ébc',inv,spans))
+    exact_error('invalid protected spans',patch,'ébc',inv,[],**signed('ébc',inv,'bad'))
+    auth=signed('ébc',inv)
+    auth['approval']['extra']=1
+    exact_error('invalid approval schema',patch,'ébc',inv,[],**auth)
+    auth=signed('ébc',inv)
+    auth['approval']=dict(reversed(list(auth['approval'].items())))
+    assert patch('ébc',inv,[],**auth)=='ébc'
+
+@pytest.mark.parametrize('kw,msg',[
+    ({'max_runs':0},'invalid ceiling'),({'max_runs':100001},'invalid ceiling'),
+    ({'max_runs':True},'invalid ceiling'),({'reps':True},'invalid ceiling'),
+    ({'tasks':('T',)},'invalid dimensions'),({'tasks':[1]},'invalid dimensions'),
+    ({'tasks':['']},'invalid dimensions'),({'tasks':[]},'invalid design'),
+    ({'reps':0},'invalid design'),({'experiment_id':''},'invalid experiment identity'),
+    ({'seed':True},'invalid experiment identity'),({'models':['M','N'],'max_runs':1},'run ceiling exceeded'),
+    ({'variants':['V','W'],'max_runs':1},'run ceiling exceeded')])
+def test_schedule_rejections(kw,msg):
+    args=dict(tasks=['T'],models=['M'],variants=['V'],reps=1,seed=1)
+    args.update(kw)
+    exact_error(msg,schedule,**args)
+
+def test_schedule_contract():
+    args=(['T'],['M'],['V'],1,1)
+    for ceiling in (1,100000):
+        rows=schedule(*args,max_runs=ceiling)
+        namespace=hashlib.sha256(json.dumps(['planning',*args]).encode()).hexdigest()
+        expected=hashlib.sha256(json.dumps([namespace,'T','M',1,'V']).encode()).hexdigest()[:24]
+        assert rows==[dict(run_id=expected,block=0,position=0,task='T',model='M',repetition=1,variant='V')]
+
+def test_economics_contract():
+    assert economics(5,3,1)==dict(saving_per_success=2,break_even_successes=3)
+    assert economics(0,1,0)==dict(saving_per_success=1,break_even_successes=0)
+    assert economics(1,1,1)==dict(saving_per_success=0,break_even_successes=None)
+    for bad in (-1,float('inf'),float('nan')):
+        exact_error('invalid cost',economics,bad,1,0)
+
+def test_workspace_boundaries(tmp_path,monkeypatch):
+    monkeypatch.setenv('AUDITOR_WORKSPACE',str(tmp_path))
+    p=tmp_path/'limit'
+    p.write_bytes(b'x'*8388608)
+    assert len(read(p))==8388608
+    p.write_bytes(b'x'*8388610)
+    exact_error('input too large',read,p)
+    exact_error('path outside workspace',workspace_path,tmp_path.parent)
+    monkeypatch.setenv('AUDITOR_WORKSPACE',str(tmp_path/'missing'))
+    with pytest.raises(FileNotFoundError):
+        workspace_path(p)
