@@ -1,1 +1,7 @@
-# prompt-reasoning-waste-auditor
+# Prompt Reasoning Waste Auditor v1.1 prototype
+Portable skill and local deterministic utilities. Copy the directory into the skill location supported by your host, or instruct the host to read SKILL.md. Host-specific discovery and execution adapters are not implemented or tested. Python 3.10+, no external dependencies.
+Run `python -m unittest discover -s tests` from the package root.
+Inventory JSON: {"baseline_sha256":"SHA256 of UTF-8 baseline", "instructions":[{"id":"I1","start":0,"end":13,"text":"Think deeply.","status":"TESTABLE","dependencies":[]}]}. Spans are zero-based Unicode character offsets, end exclusive. Inventory completeness and semantic protection require independent review. Edits JSON: [{"id":"I1","replacement":""}]. Patch output must not already exist. Original baseline is retained.
+Schedule manifest JSON: {"tasks":["T01"],"models":["A","B"],"variants":["V0","V1"],"reps":2,"seed":42}. Run `python scripts/audit.py schedule manifest.json schedule.json`.
+Economics: `python scripts/audit.py economics 100 4 3` (costs per verified success except total audit cost).
+Self-benchmark: freeze original auditor and package hashes, select 20 independent audit tasks with hidden required findings and protected constraints, use two pinned models and three repetitions per condition (240 runs for two architectures). Measure all loaded context, tool costs, correctness and latency. Use external harness and unseen-task confirmation. No model benchmark has been run.
