@@ -101,3 +101,22 @@ def test_workspace(tmp_path,monkeypatch):
 
 def test_invalid_seed():
     with pytest.raises(ValueError):schedule(['T'],['M'],['V'],1,True)
+
+def test_approval_baseline_binding():
+    text='abc'
+    inv=dict(baseline_sha256=digest(text),instructions=[dict(id='a',start=0,end=3,text=text,status='TESTABLE',dependencies=[])])
+    key=Ed25519PrivateKey.generate()
+    auth=signed(text,inv)
+    auth['approval']['baseline_sha256']=digest('different')
+    auth['signature']=key.sign(json.dumps(auth['approval'],sort_keys=True,separators=(",",":"),ensure_ascii=False).encode())
+    auth['trusted_key']=key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)
+    with pytest.raises(ValueError,match='approval baseline mismatch'):
+        patch(text,inv,[dict(id='a',replacement='')],**auth)
+
+def test_wrong_signer():
+    text='abc'
+    inv=dict(baseline_sha256=digest(text),instructions=[])
+    auth=signed(text,inv)
+    auth['trusted_key']=Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)
+    with pytest.raises(InvalidSignature):
+        patch(text,inv,[],**auth)
