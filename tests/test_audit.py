@@ -333,6 +333,14 @@ def test_fifo_input_rejected(tmp_path, monkeypatch):
     monkeypatch.setenv('AUDITOR_WORKSPACE', str(tmp_path))
     pipe = tmp_path / 'pipe'
     os.mkfifo(pipe)
+    real_open = os.open
+
+    def require_nonblocking_fifo(path, flags, *args, **kwargs):
+        if path == pipe.name:
+            assert flags & os.O_NONBLOCK
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, 'open', require_nonblocking_fifo)
     exact_error('workspace file must be regular', read, pipe)
 
 
