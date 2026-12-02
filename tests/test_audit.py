@@ -232,6 +232,7 @@ def test_economics_ratio_overflow():
     audit = float.fromhex('0x1p1023')
     saving = float.fromhex('0x1p-100')
     assert economics(audit, saving, 0)['break_even_successes'] == 2**1123
+    assert economics(saving, audit, 0)['break_even_successes'] == 1
 
 def test_workspace_boundaries(tmp_path,monkeypatch):
     monkeypatch.setenv('AUDITOR_WORKSPACE',str(tmp_path))

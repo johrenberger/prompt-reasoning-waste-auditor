@@ -25,6 +25,6 @@ The reviewer identified schedule-size amplification through repeated labels,
 coverage discovery limited to `scripts/`, and overflow in the break-even ratio
 for extreme finite costs. The follow-up caps serialized label bytes before run
 allocation, checks tracked production Python across the repository, and handles
-overflow using an exact ratio. Tests and CI utilities live in `tests/` and
+overflow and underflow using an exact ratio. Tests and CI utilities live in `tests/` and
 `tools/`. The feature-branch push checks verify the actual candidate SHA and
 the PR checks verify its merge with the base branch.

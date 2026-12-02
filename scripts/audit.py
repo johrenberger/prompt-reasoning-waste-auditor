@@ -117,9 +117,9 @@ def economics(audit,baseline,optimized):
     saving = baseline - optimized
     break_even = None
     if saving > 0:
-        # Preserve the ratio as integers when float division overflows.
+        # Preserve the exact ratio when float division overflows or underflows.
         ratio = audit / saving
-        if math.isfinite(ratio):
+        if math.isfinite(ratio) and (ratio > 0 or audit == 0):
             break_even = math.ceil(ratio)
         else:
             break_even = math.ceil(Fraction(audit) / Fraction(saving))
