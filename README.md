@@ -11,6 +11,8 @@ Patch approval must be signed by an independent authority using Ed25519 over UTF
 Patch results are limited to 8 MiB of UTF-8, and signed approvals may contain
 up to 10,000 protected spans. The verifier checks overlapping and nested
 protected spans and measures the final output before assembling it.
+The scheduler caps the combined JSON representation of task, model and variant
+labels across all planned runs at 16 MiB, including escaping and repeated labels.
 
 CI requires complete mutation progress, XML, and results evidence for the
 same run. Suspicious mutants count against the score. Timed-out, skipped, or

@@ -5,10 +5,12 @@ import stat
 from bisect import bisect_left
 from collections import deque
 from contextlib import contextmanager
+from fractions import Fraction
 from pathlib import Path
 
 MAX_PATCH_BYTES = 8_388_608
 MAX_PROTECTED_SPANS = 10_000
+MAX_SCHEDULE_LABEL_BYTES = 16_777_216
 
 def require(ok, msg):
     if not ok: raise ValueError(msg)
@@ -92,10 +94,18 @@ def patch(text, inventory, edits, *, approval, signature, trusted_key):
 def schedule(tasks,models,variants,reps,seed,max_runs=480,experiment_id="planning"):
     require(type(reps)==int and type(max_runs)==int and 0<max_runs<=100000,"invalid ceiling")
     require(all(isinstance(x,list) and all(isinstance(v,str) and v for v in x) for x in (tasks,models,variants)),"invalid dimensions")
-    require(len(tasks)*len(models)*len(variants)*reps<=max_runs,"run ceiling exceeded")
+    run_count = len(tasks) * len(models) * len(variants) * reps
+    require(run_count <= max_runs, "run ceiling exceeded")
     require(type(seed)==int and isinstance(experiment_id,str) and bool(experiment_id),'invalid experiment identity')
-    namespace=digest(json.dumps([experiment_id,tasks,models,variants,reps,seed]))
     require(all(len(x)==len(set(x)) and x for x in (tasks,models,variants)) and reps>0,'invalid design')
+    # The CLI emits ASCII JSON. Count quoted and escaped labels as they
+    # appear in every run, before allocating the Cartesian product.
+    label_bytes = sum(
+        (run_count // len(dimension)) * sum(len(json.dumps(label)) for label in dimension)
+        for dimension in (tasks, models, variants)
+    )
+    require(label_bytes <= MAX_SCHEDULE_LABEL_BYTES, 'schedule labels too large')
+    namespace=digest(json.dumps([experiment_id,tasks,models,variants,reps,seed]))
     rng=random.Random(seed); blocks=list(itertools.product(tasks,models,range(1,reps+1)));rng.shuffle(blocks);out=[]
     for i,(t,m,r) in enumerate(blocks):
         order=list(variants);rng.shuffle(order)
@@ -104,8 +114,16 @@ def schedule(tasks,models,variants,reps,seed,max_runs=480,experiment_id="plannin
 
 def economics(audit,baseline,optimized):
     require(all(math.isfinite(x) and x>=0 for x in (audit,baseline,optimized)),'invalid cost')
-    saving=baseline-optimized
-    return {'saving_per_success':saving,'break_even_successes':math.ceil(audit/saving) if saving>0 else None}
+    saving = baseline - optimized
+    break_even = None
+    if saving > 0:
+        # Preserve the ratio as integers when float division overflows.
+        ratio = audit / saving
+        if math.isfinite(ratio):
+            break_even = math.ceil(ratio)
+        else:
+            break_even = math.ceil(Fraction(audit) / Fraction(saving))
+    return {'saving_per_success': saving, 'break_even_successes': break_even}
 
 def workspace_root():
     return Path(os.environ.get('AUDITOR_WORKSPACE', os.getcwd())).resolve(strict=True)

@@ -228,6 +228,11 @@ def test_economics_contract():
     for bad in (-1,float('inf'),float('nan')):
         exact_error('invalid cost',economics,bad,1,0)
 
+def test_economics_ratio_overflow():
+    audit = float.fromhex('0x1p1023')
+    saving = float.fromhex('0x1p-100')
+    assert economics(audit, saving, 0)['break_even_successes'] == 2**1123
+
 def test_workspace_boundaries(tmp_path,monkeypatch):
     monkeypatch.setenv('AUDITOR_WORKSPACE',str(tmp_path))
     p=tmp_path/'limit'
@@ -263,6 +268,27 @@ def test_schedule_rejects_before_allocation(monkeypatch):
         pytest.fail('allocation attempted before ceiling validation')
     monkeypatch.setattr(audit.itertools,'product',forbidden)
     exact_error('run ceiling exceeded',schedule,['T'],['M'],['V'],10**12,1)
+
+def test_schedule_serialized_label_ceiling(monkeypatch):
+    import audit
+
+    tasks, models, variants = ['é', '"'], ['M'], ['V', 'W', 'X']
+    args = (tasks, models, variants, 2, 1)
+    rows = schedule(*args)
+    label_bytes = sum(
+        len(json.dumps(row[field]))
+        for row in rows
+        for field in ('task', 'model', 'variant')
+    )
+    monkeypatch.setattr(audit, 'MAX_SCHEDULE_LABEL_BYTES', label_bytes)
+    assert schedule(*args) == rows
+    monkeypatch.setattr(audit, 'MAX_SCHEDULE_LABEL_BYTES', label_bytes - 1)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('allocation attempted before serialized label ceiling validation')
+
+    monkeypatch.setattr(audit.itertools, 'product', forbidden)
+    exact_error('schedule labels too large', schedule, *args)
 
 def test_cli_output_authority(tmp_path,monkeypatch):
     import audit
