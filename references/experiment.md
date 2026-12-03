@@ -7,6 +7,24 @@ schedule by run ID and validates that every variant has an outcome in every
 paired task, model and repetition block. Supply an independently verified
 success flag, a critical-violation flag and the cost of all attempts for each
 scheduled run. `observed_metrics` reports totals and rates for the supplied
-arm or model stratum. Statistical tests and promotion decisions are pending.
+arm or model stratum.
 
-Primary metrics: verified success and total cost divided by verified successes, including failures. Record input, cached input, output, reasoning tokens (if exposed), latency and tool calls; avoid double counting. No successes means undefined cost per success. Task is independent sampling unit; preserve all paired observations in cluster resampling. Require validated one-sided noninferiority and superiority tests, intersection-union joint tests and Holm adjustment across variants. Default margin 5 pp, observed savings 15%, zero critical violations, model-specific degradation no more than 5 pp as screening. Sparse or degenerate evidence blocks promotion. Confirm on unseen tasks. Statistical engine and provider execution are external, not implemented here.
+`scripts/statistical_acceptance.py` screens a frozen, balanced plan. Each
+independent task contributes one paired success difference and one paired
+influence value for the cost-per-success contrast. The one-sided Student t
+tests use a five-percentage-point noninferiority margin and a zero cost
+superiority margin. The larger p-value is the intersection-union p-value.
+Holm adjustment covers all frozen candidates, including candidates that fail
+other checks. The screen also requires at least 15% observed savings, at most
+five points of degradation in each model, and zero critical violations in the
+candidate and baseline arms.
+
+This is an approximate screen for independent, representative tasks. It
+requires 20 paired tasks and at least five tasks with a success in each arm
+before inference. Undefined cost ratios and zero estimated variance block
+acceptance. Evaluator independence and a separate confirmation on unseen tasks
+are required for promotion. The screen does not enforce either requirement.
+Experimental analysis requires NumPy and SciPy. The local audit CLI has no
+dependency on either.
+
+Primary metrics: verified success and total cost divided by verified successes, including failures. Record input, cached input, output, reasoning tokens (if exposed), latency and tool calls; avoid double counting. No successes means undefined cost per success. Task is the independent sampling unit. Preserve all paired observations within each task. Provider execution and evidence provenance are handled outside the statistical screen.
