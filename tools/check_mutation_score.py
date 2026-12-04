@@ -4,8 +4,9 @@ import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-if len(sys.argv) != 4:
-    raise SystemExit("Expected mutation XML, progress log, and results report")
+if len(sys.argv) not in (4, 5):
+    raise SystemExit("Expected mutation XML, progress log, results report, and optional source path")
+source = re.escape(sys.argv[4] if len(sys.argv) == 5 else "scripts/audit.py")
 
 root = ET.parse(sys.argv[1]).getroot()
 cases = root.findall(".//testcase")
@@ -28,7 +29,7 @@ if any(not re.fullmatch(r"Mutant #\d+", case.get("name", "")) for case in cases)
     raise SystemExit("Invalid mutation identity")
 report = Path(sys.argv[3]).read_text(encoding="utf-8")
 groups = {}
-for match in re.finditer(r"^(Suspicious|Survived) [^\n]+ \((\d+)\)\s*\n---- scripts/audit\.py \((\d+)\) ----\s*\n([\d, \-]+)$", report, re.M):
+for match in re.finditer(rf"^(Suspicious|Survived) [^\n]+ \((\d+)\)\s*\n---- {source} \((\d+)\) ----\s*\n([\d, \-]+)$", report, re.M):
     kind, count, file_count, ids = match.groups()
     if kind in groups:
         raise SystemExit("Duplicate result group")

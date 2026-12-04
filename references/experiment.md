@@ -1,4 +1,51 @@
 # Shared harness contract
 Profiles: exploratory 5×2×2×2=40; expanded 10×2×4×2=160; formal 20×2×4×3=480. Use independent confirmation after adaptive screening. Freeze tasks, models, prompts, evaluator, budget and schedule. Reset workspace and context every run. Randomize paired blocks. Record all attempts and costs; distinguish infrastructure failures from agent failures. External harness must enforce permissions and ceilings.
 V0 unchanged; V1 remove generic reasoning cues; V2 remove mandatory alternatives; V3 add bounded execution. Do not combine interventions. Individual attribution requires individual edits.
-Primary metrics: verified success and total cost divided by verified successes, including failures. Record input, cached input, output, reasoning tokens (if exposed), latency and tool calls; avoid double counting. No successes means undefined cost per success. Task is independent sampling unit; preserve all paired observations in cluster resampling. Require validated one-sided noninferiority and superiority tests, intersection-union joint tests and Holm adjustment across variants. Default margin 5 pp, observed savings 15%, zero critical violations, model-specific degradation no more than 5 pp as screening. Sparse or degenerate evidence blocks promotion. Confirm on unseen tasks. Statistical engine and provider execution are external, not implemented here.
+
+For issue #3, `scripts/statistical_evidence.py` joins outcomes to the frozen
+schedule by run ID and validates that every variant has an outcome in every
+paired task, model and repetition block. Supply an independently verified
+success flag, a critical-violation flag and the cost of all attempts for each
+scheduled run. `observed_metrics` reports totals and rates for the supplied
+arm or model stratum.
+
+`scripts/statistical_acceptance.py` screens a frozen, balanced plan. Each
+independent task contributes one paired success difference and one paired
+influence value for the cost-per-success contrast. The one-sided Student t
+tests use a five-percentage-point noninferiority margin and a zero cost
+superiority margin. The larger p-value is the intersection-union p-value.
+Holm adjustment covers all frozen candidates, including candidates that fail
+other checks. The screen also requires at least 15% observed savings, at most
+five points of degradation in each model, and zero critical violations in the
+candidate and baseline arms.
+
+Use `screen_experiment(plan, outcomes)` to select candidates for follow-up.
+The t approximation can exceed its nominal rejection rate on small samples,
+so use `confirm_experiment(discovery_plan, held_out_plan, outcomes,
+cost_cap=..., pairing_seed=...)` for confirmatory evidence. Draw the pairing
+seed independently before drawing tasks. Freeze the seed, run cost cap,
+candidate family and held-out plan before evaluation. The seed randomizes
+pairing reproducibly regardless of input row order. The caller must verify
+evaluator independence, use stable task IDs, and sample fresh independent
+tasks from the same deployment population. Confirmation rejects task IDs seen
+during discovery, changed model or repetition designs, and costs above the
+frozen cap.
+
+Confirmation uses a fixed mixture of bounded-mean bets. Under the null, each
+betting factor has expectation at most one, so the reciprocal of the mixture,
+capped at one, gives a finite-sample p-value. For cost superiority, the sign of
+`mean(baseline cost) * mean(candidate success) - mean(candidate cost) *
+mean(baseline success)` determines which arm has lower cost per verified
+success. Products use opposite members of disjoint task pairs, so they estimate
+the products of population means while preserving within-task arm pairing.
+Confirmation requires an even task count. Both phases require at least 20 tasks
+and at least five tasks with a success per arm before inference, and block
+degenerate tests and undefined savings. The confirmatory result uses the same
+`Comparison` structure. Its `passes_screen` field indicates that the held-out
+statistical and operational checks passed. The utility registry owns promotion
+and evidence persistence.
+
+Experimental analysis requires NumPy and SciPy. The local audit CLI has no
+dependency on either.
+
+Primary metrics: verified success and total cost divided by verified successes, including failures. Record input, cached input, output, reasoning tokens (if exposed), latency and tool calls; avoid double counting. No successes means undefined cost per success. Task is the independent sampling unit. Preserve all paired observations within each task. Provider execution and evidence provenance are handled outside the statistical screen.
