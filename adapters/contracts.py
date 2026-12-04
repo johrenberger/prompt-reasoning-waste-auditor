@@ -19,7 +19,7 @@ class ModelPin:
 
     def verify(self, observed: "ModelPin") -> None:
         """Reject an adapter result whose effective model or config drifted."""
-        if self != observed:
+        if type(observed) is not ModelPin or self != observed:
             raise ValueError("effective model or configuration differs from the frozen pin")
 
 

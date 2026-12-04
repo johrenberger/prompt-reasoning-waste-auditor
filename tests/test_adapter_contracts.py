@@ -40,10 +40,14 @@ def test_rejects_invalid_or_inconsistent_telemetry(changes, message):
 
 
 def test_pin_rejects_model_and_config_drift():
+    class UnverifiedIdentity:
+        def __eq__(self, other):
+            return True
+
     expected = ModelPin("provider/model-2026-01", "1" * 64)
     assert expected.verify(ModelPin("provider/model-2026-01", "1" * 64)) is None
     for observed in (ModelPin("provider/model-2026-02", "1" * 64),
-                     ModelPin("provider/model-2026-01", "2" * 64), None):
+                     ModelPin("provider/model-2026-01", "2" * 64), None, UnverifiedIdentity()):
         with pytest.raises(ValueError, match="differs from the frozen pin"):
             expected.verify(observed)
 
