@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from harness.ledger import AttemptLedger, Receipt
+from harness.ledger import Assessment, AttemptLedger, Evaluation, Receipt
 from harness.plan import Attempt, Budget
 
 
@@ -81,3 +81,31 @@ def test_only_one_worker_can_reserve(tmp_path):
     assert len(failures) == 1 and "outstanding reservation" in str(failures[0])
     ledger.record_cost(attempt, cost_micros=2**63)
     assert ledger.receipts() == (Receipt(attempt, 2**63),)
+
+
+def test_assessments_are_bound_to_cost_and_immutable(tmp_path):
+    attempt = Attempt("a", 1, 2)
+    ledger = AttemptLedger(tmp_path / "experiment.db", (attempt,), budget=Budget(1, 2))
+    result = Assessment("evaluated", Evaluation(False, True))
+    with pytest.raises(ValueError, match="matching final cost receipt"):
+        ledger.record_assessment(Receipt(attempt, 2), result)
+    ledger.reserve_next()
+    receipt = ledger.record_cost(attempt, cost_micros=2)
+    assert ledger.assessments() == ()
+    with pytest.raises(ValueError, match="matching final cost receipt"):
+        ledger.record_assessment(Receipt(attempt, 1), result)
+    with pytest.raises(ValueError, match="reflect any cost ceiling breach"):
+        ledger.record_assessment(receipt, Assessment("over_ceiling"))
+    ledger.record_assessment(receipt, result)
+    ledger.record_assessment(receipt, result)
+    with pytest.raises(ValueError, match="already recorded"):
+        ledger.record_assessment(receipt, Assessment("provider_failed"))
+    assert ledger.assessments() == ((receipt, result),)
+
+
+@pytest.mark.parametrize("status, evaluation", [
+    ("evaluated", None), ("provider_failed", Evaluation(True, False)), ("unknown", None),
+])
+def test_invalid_assessment_records(status, evaluation):
+    with pytest.raises(ValueError):
+        Assessment(status, evaluation)

@@ -16,6 +16,10 @@ only artifact bytes are passed to the evaluator. These are trusted in-process
 callbacks. Real host adapters require supervisor-enforced process isolation.
 An exception during provider execution leaves a pending reservation. Once
 the provider reports its cost, the receipt is retained even if evaluation fails.
+The ledger retains immutable assessment records for evaluated attempts,
+provider failures, evaluator failures, and ceiling breaches. A final cost
+receipt with no assessment is unresolved evidence, including after a crash
+during evaluation. Do not infer success or failure from a missing assessment.
 
 For issue #3, `scripts/statistical_evidence.py` joins outcomes to the frozen
 schedule by run ID and validates that every variant has an outcome in every
