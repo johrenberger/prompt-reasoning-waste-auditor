@@ -38,7 +38,7 @@ class SandboxCommand:
 def _run(command: SandboxCommand, payload: bytes) -> bytes:
     # The supervisor must install this launcher and admit the rootfs.
     argv = (
-        "/usr/bin/bwrap", "--unshare-all", "--disable-userns", "--die-with-parent",
+        "/usr/bin/bwrap", "--unshare-all", "--unshare-user", "--disable-userns", "--die-with-parent",
         "--new-session", "--clearenv", "--cap-drop", "ALL", "--ro-bind", str(command.rootfs), "/",
         "--dev", "/dev", "--proc", "/proc",
         "--size", "16777216", "--tmpfs", "/tmp",
@@ -86,8 +86,8 @@ def run_next_sandboxed(
     The provider reads attempt JSON from stdin and writes artifact bytes.
     The evaluator reads a four-byte big-endian metadata length, attempt JSON,
     then artifact bytes, and writes an evaluation JSON object.
-    A launcher failure leaves the reservation unresolved and triggers no
-    fallback execution. Live host dispatch uses a separate authority path.
+    Provider launch failure leaves the reservation unresolved. Evaluator
+    launch failure retains the final cost and records an evaluation failure.
     """
     if provider == evaluator:
         raise ValueError("provider and evaluator must be separate commands")

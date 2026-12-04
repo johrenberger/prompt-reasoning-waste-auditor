@@ -47,7 +47,7 @@ def test_subprocess_transport_and_launch_profile(tmp_path, monkeypatch):
     assert sandbox._run(command, payload) == payload
     argv, options = calls[0]
     assert argv[0] == "/usr/bin/bwrap"
-    assert set(("--unshare-all", "--disable-userns", "--die-with-parent", "--clearenv")) <= set(argv)
+    assert {"--unshare-all", "--unshare-user", "--disable-userns", "--die-with-parent", "--clearenv"} <= set(argv)
     assert argv[argv.index("--ro-bind") + 1:argv.index("--ro-bind") + 3] == (str(tmp_path), "/")
     assert argv[-2:] == ("--", "/provider")
     assert options["env"] == {} and options["stderr"] == subprocess.DEVNULL
