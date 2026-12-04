@@ -174,6 +174,12 @@ def test_finite_sample_confirmation():
     report = acceptance.confirm_experiment(discovery, plan, outcomes, cost_cap=10, pairing_seed=431)["V1"]
     assert report.passes_screen
     assert report.observed_savings == pytest.approx(1 - (60 / 56) / (600 / 30))
+    expected_e = np.mean([
+        (1 + stake)**28 * (1 - stake * .95 / 1.05)**2
+        * (1 + stake * .05 / 1.05)**30
+        for stake in (.25, .50, .75, .95)
+    ])
+    assert report.success_p == pytest.approx(1 / expected_e)
     assert report.adjusted_p == max(report.success_p, report.cost_p)
     assert report == acceptance.confirm_experiment(
         discovery, reversed(plan), reversed(outcomes), cost_cap=10, pairing_seed=431
@@ -202,7 +208,19 @@ def test_confirmation_rejects_bad_design_and_overrun():
     with pytest.raises(ValueError, match="^confirmation changed the candidate, model or repetition design$"):
         acceptance.confirm_experiment(expanded_discovery, plan, outcomes, cost_cap=10, pairing_seed=431)
     with pytest.raises(ValueError, match="^confirmation requires an even task count$"):
-        acceptance.confirm_experiment(*confirmation_fixture(tasks=59), cost_cap=10, pairing_seed=431)
+        acceptance.confirm_experiment(*confirmation_fixture(tasks=57), cost_cap=10, pairing_seed=431)
+
+
+def test_confirmation_accepts_positive_fractional_and_maximum_caps():
+    discovery, plan, outcomes = confirmation_fixture(tasks=58)
+    scaled = [replace(outcome, cost=outcome.cost / 20) for outcome in outcomes]
+    assert acceptance.confirm_experiment(
+        discovery, plan, scaled, cost_cap=.5, pairing_seed=431
+    )["V1"].passes_screen
+    result = acceptance.confirm_experiment(
+        discovery, plan, outcomes, cost_cap=sys.float_info.max, pairing_seed=431
+    )["V1"]
+    assert result.cost_p == 1
 
 
 def test_bounded_mean_reference_and_null_calibration():
