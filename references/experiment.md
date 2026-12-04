@@ -2,6 +2,42 @@
 Profiles: exploratory 5×2×2×2=40; expanded 10×2×4×2=160; formal 20×2×4×3=480. Use independent confirmation after adaptive screening. Freeze tasks, models, prompts, evaluator, budget and schedule. Reset workspace and context every run. Randomize paired blocks. Record all attempts and costs; distinguish infrastructure failures from agent failures. External harness must enforce permissions and ceilings.
 V0 unchanged; V1 remove generic reasoning cues; V2 remove mandatory alternatives; V3 add bounded execution. Do not combine interventions. Individual attribution requires individual edits.
 
+The harness uses integer cost micros. `harness.plan.preflight` checks the
+complete attempt plan against its attempt and spending ceilings.
+`harness.ledger.AttemptLedger` binds that plan and budget to a SQLite file in
+a supervisor-controlled directory. Reserve an attempt before dispatch. On
+restart, reconcile any outstanding reservation against authoritative provider
+costs before issuing another attempt. The ledger retains actual costs even
+when they exceed a reservation and blocks further reservations in that case.
+
+`harness.offline.run_next_offline` runs explicitly authorized zero-cost
+fixtures. The provider and evaluator each get a fresh scratch directory, and
+only artifact bytes are passed to the evaluator. These are trusted in-process
+callbacks. Real host adapters require supervisor-enforced process isolation.
+An exception during provider execution leaves a pending reservation. Once
+the provider reports its cost, the receipt is retained even if evaluation fails.
+The ledger retains immutable assessment records for evaluated attempts,
+provider failures, evaluator failures, and ceiling breaches. A final cost
+receipt with no assessment is unresolved evidence, including after a crash
+during evaluation. Do not infer success or failure from a missing assessment.
+
+`harness.sandbox.run_next_sandboxed` is the Linux process backend for
+zero-cost commands. The supervisor supplies an installed Bubblewrap launcher
+and sealed, non-secret root filesystems with `/dev`, `/proc`, `/tmp` and
+`/work` mount points. Each command gets a fresh network namespace, a read-only
+root, bounded temporary filesystems, and an empty environment. The provider
+reads attempt JSON on stdin and emits artifact bytes on stdout. The evaluator
+receives a four-byte big-endian metadata length, the supervisor's attempt
+JSON, and the artifact bytes. It emits JSON with boolean `verified_success`
+and `critical_violation` fields. Commands have a 30-second limit and up to
+1 MiB of stdout. The supervisor must independently enforce aggregate CPU,
+memory and process limits for resource-intensive workloads. Launcher errors
+leave an unresolved reservation for reconciliation.
+
+Run the namespace smoke test on a Linux host with Bubblewrap, permitted user
+namespaces and a static C toolchain using
+`AUDITOR_RUN_NAMESPACE_SMOKE=1 python -m pytest tests/test_harness_sandbox.py -k real_namespace_smoke`.
+
 For issue #3, `scripts/statistical_evidence.py` joins outcomes to the frozen
 schedule by run ID and validates that every variant has an outcome in every
 paired task, model and repetition block. Supply an independently verified
