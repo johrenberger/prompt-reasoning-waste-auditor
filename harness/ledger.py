@@ -28,7 +28,7 @@ class AttemptLedger:
     """
 
     def __init__(self, path: Path, attempts: tuple[Attempt, ...], *, budget: Budget):
-        preflight(attempts, budget=budget)
+        self._reserved_cost_micros = preflight(attempts, budget=budget)
         self._path = path.resolve()
         self._attempts = attempts
         manifest = json.dumps([asdict(budget), [asdict(attempt) for attempt in attempts]])
@@ -46,6 +46,10 @@ class AttemptLedger:
             db.execute("INSERT OR IGNORE INTO plan VALUES (1, ?)", (manifest,))
             if db.execute("SELECT manifest FROM plan WHERE id = 1").fetchone() != (manifest,):
                 raise ValueError("ledger belongs to a different plan or budget")
+
+    @property
+    def reserved_cost_micros(self):
+        return self._reserved_cost_micros
 
     @contextmanager
     def _transaction(self):
