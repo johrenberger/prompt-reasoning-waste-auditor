@@ -186,3 +186,5 @@ def main():
         with workspace_file(a.output, 'w') as out:out.write(json.dumps(result,indent=2))
     else:print(json.dumps(economics(a.audit,a.baseline,a.optimized)))
 if __name__=='__main__':main()
+
+# CI timing sample
