@@ -18,3 +18,5 @@ CI requires complete mutation progress, XML, and results evidence for the
 same run. Suspicious mutants count against the score. Timed-out, skipped, or
 inconsistent results fail the gate. Each explicit security mutant must
 trigger the expected failure in its designated regression test.
+
+<!-- CI timing sample -->
