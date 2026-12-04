@@ -2,6 +2,14 @@
 Profiles: exploratory 5×2×2×2=40; expanded 10×2×4×2=160; formal 20×2×4×3=480. Use independent confirmation after adaptive screening. Freeze tasks, models, prompts, evaluator, budget and schedule. Reset workspace and context every run. Randomize paired blocks. Record all attempts and costs; distinguish infrastructure failures from agent failures. External harness must enforce permissions and ceilings.
 V0 unchanged; V1 remove generic reasoning cues; V2 remove mandatory alternatives; V3 add bounded execution. Do not combine interventions. Individual attribution requires individual edits.
 
+The harness uses integer cost micros. `harness.plan.preflight` checks the
+complete attempt plan against its attempt and spending ceilings.
+`harness.ledger.AttemptLedger` binds that plan and budget to a SQLite file in
+a supervisor-controlled directory. Reserve an attempt before dispatch. On
+restart, reconcile any outstanding reservation against authoritative provider
+costs before issuing another attempt. The ledger retains actual costs even
+when they exceed a reservation and blocks further reservations in that case.
+
 For issue #3, `scripts/statistical_evidence.py` joins outcomes to the frozen
 schedule by run ID and validates that every variant has an outcome in every
 paired task, model and repetition block. Supply an independently verified
