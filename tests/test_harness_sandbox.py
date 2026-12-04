@@ -135,7 +135,15 @@ def test_launcher_failure_reserves_without_fallback(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(os.environ.get("AUDITOR_RUN_NAMESPACE_SMOKE") != "1",
                     reason="requires Bubblewrap, a static C compiler, and user namespaces")
-def test_real_namespace_smoke(tmp_path):
+def test_real_namespace_smoke(tmp_path, monkeypatch):
+    # The smoke probe only handles synthetic input. Keep its launcher
+    # diagnostics visible while production continues to discard stderr.
+    popen = subprocess.Popen
+
+    def launch(argv, **options):
+        return popen(argv, **(options | {"stderr": None}))
+
+    monkeypatch.setattr(sandbox.subprocess, "Popen", launch)
     rootfs = tmp_path / "root"
     rootfs.mkdir()
     for name in ("dev", "proc", "tmp", "work"):
