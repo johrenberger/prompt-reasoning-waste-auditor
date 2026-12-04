@@ -21,6 +21,23 @@ provider failures, evaluator failures, and ceiling breaches. A final cost
 receipt with no assessment is unresolved evidence, including after a crash
 during evaluation. Do not infer success or failure from a missing assessment.
 
+`harness.sandbox.run_next_sandboxed` is the Linux process backend for
+zero-cost commands. The supervisor supplies an installed Bubblewrap launcher
+and sealed, non-secret root filesystems with `/dev`, `/proc`, `/tmp` and
+`/work` mount points. Each command gets a fresh network namespace, a read-only
+root, bounded temporary filesystems, and an empty environment. The provider
+reads attempt JSON on stdin and emits artifact bytes on stdout. The evaluator
+receives a four-byte big-endian metadata length, the supervisor's attempt
+JSON, and the artifact bytes. It emits JSON with boolean `verified_success`
+and `critical_violation` fields. Commands have a 30-second limit and up to
+1 MiB of stdout. The supervisor must independently enforce aggregate CPU,
+memory and process limits for resource-intensive workloads. Launcher errors
+leave an unresolved reservation for reconciliation.
+
+Run the namespace smoke test on a Linux host with Bubblewrap, permitted user
+namespaces and a static C toolchain using
+`AUDITOR_RUN_NAMESPACE_SMOKE=1 python -m pytest tests/test_harness_sandbox.py -k real_namespace_smoke`.
+
 For issue #3, `scripts/statistical_evidence.py` joins outcomes to the frozen
 schedule by run ID and validates that every variant has an outcome in every
 paired task, model and repetition block. Supply an independently verified
