@@ -19,11 +19,32 @@ other checks. The screen also requires at least 15% observed savings, at most
 five points of degradation in each model, and zero critical violations in the
 candidate and baseline arms.
 
-This is an approximate screen for independent, representative tasks. It
-requires 20 paired tasks and at least five tasks with a success in each arm
-before inference. Undefined cost ratios and zero estimated variance block
-acceptance. Evaluator independence and a separate confirmation on unseen tasks
-are required for promotion. The screen does not enforce either requirement.
+Use `screen_experiment(plan, outcomes)` to select candidates for follow-up.
+The t approximation can exceed its nominal rejection rate on small samples,
+so use `confirm_experiment(discovery_plan, held_out_plan, outcomes,
+cost_cap=..., pairing_seed=...)` for confirmatory evidence. Draw the pairing
+seed independently before drawing tasks. Freeze the seed, run cost cap,
+candidate family and held-out plan before evaluation. The seed randomizes
+pairing reproducibly regardless of input row order. The caller must verify
+evaluator independence, use stable task IDs, and sample fresh independent
+tasks from the same deployment population. Confirmation rejects task IDs seen
+during discovery, changed model or repetition designs, and costs above the
+frozen cap.
+
+Confirmation uses a fixed mixture of bounded-mean bets. Under the null, each
+betting factor has expectation at most one, so the reciprocal of the mixture,
+capped at one, gives a finite-sample p-value. For cost superiority, the sign of
+`mean(baseline cost) * mean(candidate success) - mean(candidate cost) *
+mean(baseline success)` determines which arm has lower cost per verified
+success. Products use opposite members of disjoint task pairs, so they estimate
+the products of population means while preserving within-task arm pairing.
+Confirmation requires an even task count. Both phases require at least 20 tasks
+and at least five tasks with a success per arm before inference, and block
+degenerate tests and undefined savings. The confirmatory result uses the same
+`Comparison` structure. Its `passes_screen` field indicates that the held-out
+statistical and operational checks passed. The utility registry owns promotion
+and evidence persistence.
+
 Experimental analysis requires NumPy and SciPy. The local audit CLI has no
 dependency on either.
 

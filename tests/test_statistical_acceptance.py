@@ -153,3 +153,102 @@ def test_five_successful_tasks_enable_inference():
         for row, outcome in zip(plan, outcomes)
     ]
     assert screen_experiment(plan, outcomes)["V1"].observed_savings is not None
+
+
+def confirmation_fixture(tasks=60):
+    plan = schedule([f"{i:02d}" for i in range(tasks)], ["A"], ["V0", "V1"], 1, 12)
+    discovery = schedule(["discovery"], ["A"], ["V0", "V1"], 1, 12)
+    outcomes = []
+    for row in plan:
+        task = int(row["task"])
+        is_baseline = row["variant"] == "V0"
+        outcomes.append(Outcome(
+            row["run_id"], task % (2 if is_baseline else 19) != 0,
+            10 if is_baseline else 1, False,
+        ))
+    return discovery, plan, outcomes
+
+
+def test_finite_sample_confirmation():
+    discovery, plan, outcomes = confirmation_fixture()
+    report = acceptance.confirm_experiment(discovery, plan, outcomes, cost_cap=10, pairing_seed=431)["V1"]
+    assert report.passes_screen
+    assert report.observed_savings == pytest.approx(1 - (60 / 56) / (600 / 30))
+    assert report.adjusted_p == max(report.success_p, report.cost_p)
+    assert report == acceptance.confirm_experiment(
+        discovery, reversed(plan), reversed(outcomes), cost_cap=10, pairing_seed=431
+    )["V1"]
+    # The same outcomes yield weaker inference under a looser frozen cost cap.
+    loose = acceptance.confirm_experiment(discovery, plan, outcomes, cost_cap=100, pairing_seed=431)["V1"]
+    assert loose.cost_p > .05
+    assert not loose.passes_screen
+
+
+@pytest.mark.parametrize("cap", [False, 0, -1, float("inf"), float("nan")])
+def test_invalid_confirmation_cap(cap):
+    with pytest.raises(ValueError, match="^invalid frozen run cost cap$"):
+        acceptance.confirm_experiment(*confirmation_fixture(), cost_cap=cap, pairing_seed=431)
+
+
+def test_confirmation_rejects_bad_design_and_overrun():
+    discovery, plan, outcomes = confirmation_fixture()
+    with pytest.raises(ValueError, match="^outcome exceeds frozen run cost cap$"):
+        acceptance.confirm_experiment(discovery, plan, outcomes, cost_cap=9, pairing_seed=431)
+    with pytest.raises(ValueError, match="^discovery tasks required$"):
+        acceptance.confirm_experiment([], plan, outcomes, cost_cap=10, pairing_seed=431)
+    with pytest.raises(ValueError, match="^confirmation tasks overlap discovery$"):
+        acceptance.confirm_experiment(plan[:1], plan, outcomes, cost_cap=10, pairing_seed=431)
+    expanded_discovery = discovery + [dict(row, model="B") for row in discovery]
+    with pytest.raises(ValueError, match="^confirmation changed the candidate, model or repetition design$"):
+        acceptance.confirm_experiment(expanded_discovery, plan, outcomes, cost_cap=10, pairing_seed=431)
+    with pytest.raises(ValueError, match="^confirmation requires an even task count$"):
+        acceptance.confirm_experiment(*confirmation_fixture(tasks=59), cost_cap=10, pairing_seed=431)
+
+
+def test_bounded_mean_reference_and_null_calibration():
+    from scipy.stats import binom
+
+    # Independent Bernoulli pairs can yield -1 or +1. At the success
+    # noninferiority boundary their probabilities are .525 and .475.
+    # Sum the exact null probability of every rejection at n=20.
+    rejected = [
+        successes for successes in range(21)
+        if acceptance._bounded_mean_p(
+            (np.array([1.0] * successes + [-1.0] * (20 - successes)) + .05) / 1.05
+        ) <= .05
+    ]
+    assert 0 < binom.pmf(rejected, 20, .475).sum() <= .05
+    assert acceptance._bounded_mean_p(np.ones(20)) == 1
+    assert acceptance._bounded_mean_p(np.array([-.9, -.8])) == 1
+    values = np.array([.2, .8, .3, .9])
+    expected = 1 / np.mean([
+        np.prod(1 + stake * values) for stake in (.25, .50, .75, .95)
+    ])
+    assert acceptance._bounded_mean_p(values) == pytest.approx(expected)
+
+@pytest.mark.parametrize("seed", [True, -1, 2**128])
+def test_confirmation_requires_valid_seed(seed):
+    with pytest.raises(ValueError, match="^invalid frozen pairing seed$"):
+        acceptance.confirm_experiment(*confirmation_fixture(), cost_cap=10, pairing_seed=seed)
+
+
+def test_reference_cross_task_cost_products(monkeypatch):
+    def capture(values):
+        # Symmetric cross-products over (0,1) and (2,3), scaled by 2*cap.
+        assert values.tolist() == pytest.approx([.15, .25])
+        return .123
+
+    monkeypatch.setattr(acceptance, "_bounded_mean_p", capture)
+    assert acceptance._bounded_cost_p(
+        np.array([1, 0, 1, 1]), np.array([1, 1, 0, 1]),
+        np.array([4, 3, 7, 5]), np.array([2, 4, 1, 1]), 10,
+    ) == .123
+
+def test_confirmation_keeps_selected_design_and_seed_boundaries():
+    discovery, plan, outcomes = confirmation_fixture()
+    discovery += [dict(row, variant="V2") for row in discovery if row["variant"] == "V1"]
+    first = acceptance.confirm_experiment(discovery, plan, outcomes, cost_cap=10, pairing_seed=0)
+    second = acceptance.confirm_experiment(discovery, plan, outcomes, cost_cap=10, pairing_seed=2**128-1)
+    assert first["V1"].passes_screen and second["V1"].passes_screen
+    assert first["V1"].success_p == pytest.approx(second["V1"].success_p)
+    assert first["V1"].cost_p != second["V1"].cost_p
