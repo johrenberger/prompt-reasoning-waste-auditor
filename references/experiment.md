@@ -10,6 +10,13 @@ restart, reconcile any outstanding reservation against authoritative provider
 costs before issuing another attempt. The ledger retains actual costs even
 when they exceed a reservation and blocks further reservations in that case.
 
+`harness.offline.run_next_offline` runs explicitly authorized zero-cost
+fixtures. The provider and evaluator each get a fresh scratch directory, and
+only artifact bytes are passed to the evaluator. These are trusted in-process
+callbacks. Real host adapters require supervisor-enforced process isolation.
+An exception during provider execution leaves a pending reservation. Once
+the provider reports its cost, the receipt is retained even if evaluation fails.
+
 For issue #3, `scripts/statistical_evidence.py` joins outcomes to the frozen
 schedule by run ID and validates that every variant has an outcome in every
 paired task, model and repetition block. Supply an independently verified
