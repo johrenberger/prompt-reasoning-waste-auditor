@@ -84,7 +84,8 @@ def run_next_sandboxed(
     """Run an offline provider and evaluator in separate networkless sandboxes.
 
     The provider reads attempt JSON from stdin and writes artifact bytes.
-    The evaluator reads those bytes and writes an evaluation JSON object.
+    The evaluator reads a four-byte big-endian metadata length, attempt JSON,
+    then artifact bytes, and writes an evaluation JSON object.
     A launcher failure leaves the reservation unresolved and triggers no
     fallback execution. Live host dispatch uses a separate authority path.
     """
@@ -94,8 +95,10 @@ def run_next_sandboxed(
     def provide(attempt, _workspace):
         return ProviderResult(0, _run(provider, json.dumps(asdict(attempt)).encode("utf-8")))
 
-    def evaluate(_attempt, artifact, _workspace):
-        return Evaluation(**json.loads(_run(evaluator, artifact)))
+    def evaluate(attempt, artifact, _workspace):
+        metadata = json.dumps(asdict(attempt)).encode("utf-8")
+        request = len(metadata).to_bytes(4, "big") + metadata + artifact
+        return Evaluation(**json.loads(_run(evaluator, request)))
 
     return run_next_offline(
         ledger, authorized=authorized, provider=provide, evaluator=evaluate, workspace=workspace,

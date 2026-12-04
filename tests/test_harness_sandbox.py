@@ -1,5 +1,7 @@
 """Sandbox launch contract and offline integration tests."""
 
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -100,10 +102,13 @@ def test_two_commands_join_through_authorized_ledger(tmp_path, monkeypatch):
     result = run_next_sandboxed(
         ledger, authorized=True, provider=provider, evaluator=evaluator, workspace=tmp_path,
     )
-    assert calls == [
-        (provider, b'{"run_id": "a", "number": 1, "max_cost_micros": 0}'),
-        (evaluator, b"artifact"),
-    ]
+    provider_command, provider_payload = calls[0]
+    evaluator_command, evaluator_payload = calls[1]
+    assert provider_command == provider and evaluator_command == evaluator
+    metadata_size = int.from_bytes(evaluator_payload[:4], "big")
+    assert evaluator_payload[4:4 + metadata_size] == provider_payload
+    assert json.loads(provider_payload) == {"run_id": "a", "number": 1, "max_cost_micros": 0}
+    assert evaluator_payload[4 + metadata_size:] == b"artifact"
     assert ledger.assessments() == ((result.receipt, Assessment("evaluated", Evaluation(True, False))),)
 
 
@@ -126,3 +131,45 @@ def test_launcher_failure_reserves_without_fallback(tmp_path, monkeypatch):
     assert calls == ["/usr/bin/bwrap"]
     assert ledger.pending_attempt() == attempt
     assert ledger.receipts() == ()
+
+
+@pytest.mark.skipif(os.environ.get("AUDITOR_RUN_NAMESPACE_SMOKE") != "1",
+                    reason="requires Bubblewrap, a static C compiler, and user namespaces")
+def test_real_namespace_smoke(tmp_path):
+    rootfs = tmp_path / "root"
+    rootfs.mkdir()
+    for name in ("dev", "proc", "tmp", "work"):
+        (rootfs / name).mkdir()
+    sentinel = tmp_path / "host-only"
+    sentinel.write_text("host fixture")
+    source = tmp_path / "probe.c"
+    source.write_text(r"""
+#include <dirent.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+    char network[128];
+    DIR *work = opendir("/work");
+    struct dirent *entry;
+    ssize_t size = readlink("/proc/self/ns/net", network, sizeof(network) - 1);
+    if (!work || argc != 3 || size < 0) return 1;
+    network[size] = '\0';
+    if (!strcmp(network, argv[1]) || access(argv[2], F_OK) == 0) return 2;
+    while ((entry = readdir(work))) {
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) return 3;
+    }
+    closedir(work);
+    FILE *scratch = fopen("/work/probe", "w");
+    if (!scratch) return 4;
+    fclose(scratch);
+    FILE *root = fopen("/unexpected-write", "w");
+    if (root) return 5;
+    puts("isolated");
+    return 0;
+}
+""")
+    subprocess.run(["cc", "-static", str(source), "-o", str(rootfs / "probe")], check=True)
+    command = SandboxCommand(rootfs, ("/probe", os.readlink("/proc/self/ns/net"), str(sentinel)))
+    assert sandbox._run(command, b"") == sandbox._run(command, b"") == b"isolated\n"
