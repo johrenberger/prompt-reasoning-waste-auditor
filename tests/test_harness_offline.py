@@ -2,7 +2,7 @@
 
 import pytest
 
-from harness.ledger import AttemptLedger
+from harness.ledger import Assessment, AttemptLedger
 from harness.offline import Evaluation, ProviderResult, run_next_offline
 from harness.plan import Attempt, Budget
 
@@ -40,6 +40,13 @@ def test_provider_and_evaluator_get_separate_fresh_directories(tmp_path):
     assert execute() is None
     assert [receipt.cost_micros for receipt in ledger.receipts()] == [0, 0]
     assert len(set(provider_paths)) == 2
+    reopened = AttemptLedger(
+        tmp_path / "experiment.db", (Attempt("a", 1, 0), Attempt("a", 2, 0)),
+        budget=Budget(2, 0),
+    )
+    assert reopened.assessments() == tuple(
+        (receipt, Assessment("evaluated", Evaluation(True, False))) for receipt in ledger.receipts()
+    )
 
 
 def test_gates_run_before_reserving_or_dispatching(tmp_path):
@@ -86,6 +93,8 @@ def test_provider_failure_and_cost_breach_are_recorded(tmp_path, result):
     assert completion.evaluation is None
     assert ledger.receipts() == (completion.receipt,)
     assert completion.receipt.cost_micros == result.cost_micros
+    status = "over_ceiling" if completion.receipt.over_ceiling else "provider_failed"
+    assert ledger.assessments() == ((completion.receipt, Assessment(status)),)
 
 
 @pytest.mark.parametrize("artifact,evaluator,message", [
@@ -100,3 +109,17 @@ def test_failed_evaluation_preserves_actual_cost(tmp_path, artifact, evaluator, 
         execute()
     assert ledger.pending_attempt() is None
     assert [receipt.cost_micros for receipt in ledger.receipts()] == [0]
+    assert ledger.assessments() == ((ledger.receipts()[0], Assessment("evaluation_failed")),)
+
+
+
+def test_interruption_during_evaluation_leaves_assessment_unresolved(tmp_path):
+    def interrupted(*args):
+        raise KeyboardInterrupt
+
+    ledger, execute = run(tmp_path, lambda *_: ProviderResult(0, b"result"), interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        execute()
+    assert len(ledger.receipts()) == 1
+    assert ledger.assessments() == ()
+    assert execute() is None
