@@ -126,9 +126,17 @@ jobs:
       - name: Install Bubblewrap and test runner
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y bubblewrap
+          sudo apt-get install --no-install-recommends -y apparmor bubblewrap
           /usr/bin/bwrap --version
           python -m pip install pytest==8.3.5
+      - name: Permit Bubblewrap user namespaces on the ephemeral Ubuntu runner
+        run: |
+          sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
       - name: Verify real process isolation
         env:
           AUDITOR_RUN_NAMESPACE_SMOKE: '1'
