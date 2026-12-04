@@ -85,3 +85,17 @@ Experimental analysis requires NumPy and SciPy. The local audit CLI has no
 dependency on either.
 
 Primary metrics: verified success and total cost divided by verified successes, including failures. Record input, cached input, output, reasoning tokens (if exposed), latency and tool calls; avoid double counting. No successes means undefined cost per success. Task is the independent sampling unit. Preserve all paired observations within each task. Provider execution and evidence provenance are handled outside the statistical screen.
+
+### Codex CLI telemetry
+
+`adapters.codex.read_usage` reads recorded `codex exec --json` output for
+one fresh invocation and returns normalized token counters. Supply the frozen
+model/configuration pin and the effective pin observed by the trusted
+supervisor. The JSONL stream carries cumulative thread usage without model or
+resume provenance, so the caller must attest that the invocation was fresh.
+An all-zero fallback is treated as unavailable telemetry. The adapter returns
+counts only, including cache writes when reported.
+
+Reference format and fallback behavior are pinned to the upstream [event
+schema](https://github.com/openai/codex/blob/396cf6b0d1c84b426aa6c7b5771d4e111393d12d/codex-rs/exec/src/exec_events.rs)
+and [event producer](https://github.com/openai/codex/blob/396cf6b0d1c84b426aa6c7b5771d4e111393d12d/codex-rs/exec/src/event_processor_with_jsonl_output.rs).

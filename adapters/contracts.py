@@ -31,6 +31,7 @@ class Tokens:
     cached_input: int | None
     output_total: int | None
     reasoning_output: int | None
+    cache_write_input: int | None = None
 
     @property
     def total(self) -> int | None:
@@ -64,15 +65,19 @@ def normalize_tokens(
     output_count: int | None,
     reasoning_output: int | None,
     output_includes_reasoning: bool,
+    cache_write_input: int | None = None,
 ) -> Tokens:
     """Normalize a host's documented counting convention.
 
     Pass None for unavailable fields and zero for known absence. Totals from
     exclusive counters stay unavailable when their separate component is absent.
     """
+    if cache_write_input is not None and (type(cache_write_input) is not int or cache_write_input < 0):
+        raise ValueError("cache write count must be a nonnegative integer or unavailable")
     return Tokens(
         input_total=_normalize(input_count, cached_input, input_includes_cache),
         cached_input=cached_input,
         output_total=_normalize(output_count, reasoning_output, output_includes_reasoning),
         reasoning_output=reasoning_output,
+        cache_write_input=cache_write_input,
     )
