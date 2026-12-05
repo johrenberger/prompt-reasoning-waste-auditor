@@ -164,3 +164,18 @@ remains intact, and a concurrent generation change rejects the request.
 To return to baseline, sign `deactivation_payload` for the instruction and
 current generation. Deactivation preserves the prior decisions and evidence
 for audit and leaves the instruction with no active candidate.
+
+### Self-benchmark plan
+
+`scripts.benchmark.Benchmark` freezes the original and modular package
+digests, two model/configuration pins, two task cohorts, the independent
+evaluator, and the schedule and pairing seeds. Each cohort has 20 tasks,
+two models, three repeats, and two architectures, yielding 240 runs for
+discovery and a separately planned 240-run held-out confirmation. The
+held-out cohort uses the statistical engine's minimum sample size. Freeze
+and review task content independently and draw the pairing seed before
+sampling held-out tasks. The planner checks task IDs and digests for overlap.
+
+Schedule identifiers bind the complete frozen design and cohort. Planning
+creates no provider calls or spending authorization. Approve the cohorts
+and their budgets separately before executing either schedule.
