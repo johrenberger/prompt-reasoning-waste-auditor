@@ -36,3 +36,30 @@ names and reject non-JSON numeric constants and excessive nesting. The audit
 schedule entry point checks the required and optional manifest fields before
 constructing a schedule. The existing signed protection, file and allocation
 limits still apply.
+
+## Final disposition for PR #1
+
+Independent review at `5840ac74f09066385c82abeb61b7bbc334b46448` found
+no remaining code blockers. That revision resolved the file coverage
+discovery, repeated schedule label allocation, and break-even overflow
+and underflow findings. The signed approval binds the baseline and
+inventory, and protected spans are checked independently of inventory
+labels. Typed inputs, iterative dependency checks, bounded schedule size,
+workspace-constrained file opens, and experiment-specific run IDs were
+included at the same revision. The subsequent manifest parser hardening
+landed in [PR #19](https://github.com/johrenberger/prompt-reasoning-waste-auditor/pull/19).
+
+Both Python 3.10 and 3.12 passed 84 tests at the exact reviewed feature
+commit. Each run reached 100% line and branch coverage for
+`scripts/audit.py`, killed all 13 designated security mutants, and scored
+326/356 (91.57%) on the general mutation gate. The separate pull request
+workflow also passed on both versions before the merge. [Exact-head CI](https://github.com/johrenberger/prompt-reasoning-waste-auditor/actions/runs/46810419063)
+· [PR CI](https://github.com/johrenberger/prompt-reasoning-waste-auditor/actions/runs/46810426379)
+
+The reviewed workflow pinned `actions/checkout` to
+`11d5960a326750d5838078e36cf38b85af677262` and
+`actions/setup-python` to `a26af69be951a213d495a4c3e4e4022e16d87065`.
+The maintainer merged the reviewed prototype after independent review and
+CI. Live host validation and the live self-benchmark remain tracked in
+issues #5 and #7. This disposition establishes the prototype's review
+outcome and recorded CI evidence. [Merged PR #1](https://github.com/johrenberger/prompt-reasoning-waste-auditor/pull/1)
