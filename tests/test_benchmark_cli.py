@@ -118,3 +118,22 @@ def test_report_requires_expected_measurement_count_and_shape(workspace, bad):
     discovery = write(root / "bad.json", bad)
     with pytest.raises(ValueError, match="expected 240 benchmark measurements"):
         benchmark_cli.main(["report", frozen, discovery, paths[1], str(root / "report.json"), "--synthetic"])
+
+
+def test_reconcile_bundle_roundtrip(workspace):
+    from test_benchmark_receipts import bundle
+
+    root, _, frozen, paths = workspace
+    attempts, budget, receipts, _ = bundle()
+    evidence = write(root / "bundle.json", {
+        "attempts": [asdict(attempt) for attempt in attempts],
+        "budget": asdict(budget),
+        "receipts": [asdict(receipt) for receipt in receipts],
+    })
+    output = root / "reconciliation.json"
+    benchmark_cli.main(["reconcile", frozen, "discovery", paths[0], evidence, str(output)])
+    assert json.loads(output.read_text())["actual_cost_micros"] == 1320
+    for invalid in ([], {"attempts": []}):
+        bad = write(root / "bad-bundle.json", invalid)
+        with pytest.raises(ValueError, match="invalid attempt receipt bundle"):
+            benchmark_cli.main(["reconcile", frozen, "discovery", paths[0], bad, str(root / "bad.json")])
