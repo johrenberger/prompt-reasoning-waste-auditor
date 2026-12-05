@@ -81,9 +81,18 @@ def _measurements(path):
 
 
 def _report(args):
-    from scripts.benchmark_report import report_json
+    from scripts.benchmark_report import Reconciliations, report_json
 
     benchmark = _read_frozen(args.frozen)
+    discovery, confirmation = _measurements(args.discovery), _measurements(args.confirmation)
+    if bool(args.discovery_bundle) != bool(args.confirmation_bundle):
+        raise ValueError("both benchmark receipt bundles are required together")
+    reconciliations = None
+    if args.discovery_bundle:
+        reconciliations = Reconciliations(
+            _reconcile_bundle(benchmark, "discovery", discovery, args.discovery_bundle)["reconciliation_sha256"],
+            _reconcile_bundle(benchmark, "confirmation", confirmation, args.confirmation_bundle)["reconciliation_sha256"],
+        )
     credentials = {}
     if not args.synthetic:
         key = os.environ.get("AUDITOR_BENCHMARK_REVIEW_KEY")
@@ -91,25 +100,31 @@ def _report(args):
             raise ValueError("trusted benchmark review key is required")
         credentials = dict(trusted_key=bytes.fromhex(key), signature=bytes.fromhex(read(args.signature).strip()))
     return report_json(
-        benchmark, _measurements(args.discovery), _measurements(args.confirmation),
-        synthetic=args.synthetic, **credentials,
+        benchmark, discovery, confirmation, synthetic=args.synthetic,
+        reconciliations=reconciliations, **credentials,
     )
 
 
-def _reconcile(args):
+def _reconcile_bundle(benchmark, phase, measurements, path):
     from harness.ledger import Receipt
     from harness.plan import Attempt, Budget
     from scripts.benchmark_receipts import reconcile
 
-    bundle = load(args.bundle)
+    bundle = load(path)
     if not isinstance(bundle, dict) or bundle.keys() != {"budget", "attempts", "receipts"}:
         raise ValueError("invalid attempt receipt bundle")
-    result = reconcile(
-        _read_frozen(args.frozen), args.phase,
+    return reconcile(
+        benchmark, phase,
         tuple(Attempt(**row) for row in bundle["attempts"]),
         budget=Budget(**bundle["budget"]),
         receipts=(Receipt(Attempt(**row["attempt"]), row["cost_micros"]) for row in bundle["receipts"]),
-        measurements=_measurements(args.measurements),
+        measurements=measurements,
+    )
+
+
+def _reconcile(args):
+    result = _reconcile_bundle(
+        _read_frozen(args.frozen), args.phase, _measurements(args.measurements), args.bundle,
     )
     return json.dumps(result, sort_keys=True, separators=(",", ":"))
 
@@ -125,6 +140,8 @@ def main(argv=None):
     report.add_argument("discovery")
     report.add_argument("confirmation")
     report.add_argument("output")
+    report.add_argument("--discovery-bundle")
+    report.add_argument("--confirmation-bundle")
     provenance = report.add_mutually_exclusive_group(required=True)
     provenance.add_argument("--synthetic", action="store_true")
     provenance.add_argument("--signature")

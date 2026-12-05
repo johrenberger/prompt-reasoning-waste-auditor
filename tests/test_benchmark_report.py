@@ -8,7 +8,7 @@ import pytest
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from scripts.benchmark_report import Measurement, report_approval_payload, report_json
+from scripts.benchmark_report import Measurement, Reconciliations, report_approval_payload, report_json
 from test_benchmark import FROZEN
 
 
@@ -27,15 +27,20 @@ def measurements(benchmark=FROZEN, *, all_fail=False):
     return evidence["discovery"], evidence["confirmation"]
 
 
-def attest(discovery, confirmation):
+VERIFIED = Reconciliations("1" * 64, "2" * 64)
+
+
+def attest(discovery, confirmation, *, reconciliations=None):
     unsigned = json.loads(report_json(FROZEN, discovery, confirmation, synthetic=True))
     signer = Ed25519PrivateKey.generate()
-    payload = report_approval_payload(unsigned["benchmark_sha256"], unsigned["measurement_sha256"])
+    payload = report_approval_payload(unsigned["benchmark_sha256"], unsigned["measurement_sha256"],
+                                      reconciliations=reconciliations)
     return dict(trusted_key=signer.public_key().public_bytes_raw(), signature=signer.sign(payload))
 
 
 def observed_report(discovery, confirmation):
-    return report_json(FROZEN, discovery, confirmation, synthetic=False, **attest(discovery, confirmation))
+    return report_json(FROZEN, discovery, confirmation, synthetic=False, reconciliations=VERIFIED,
+                       **attest(discovery, confirmation, reconciliations=VERIFIED))
 
 
 def test_report_is_reproducible_and_tracks_all_run_costs():
@@ -125,3 +130,41 @@ def test_observed_report_requires_attestation_bound_to_the_measurements():
     discovery[0] = replace(discovery[0], elapsed_ms=121)
     with pytest.raises(InvalidSignature):
         report_json(FROZEN, discovery, confirmation, synthetic=False, **approval)
+
+
+def test_legacy_signatures_allow_descriptive_reports_without_validated_savings():
+    discovery, confirmation = measurements()
+    legacy = attest(discovery, confirmation)
+    report = json.loads(report_json(FROZEN, discovery, confirmation, synthetic=False, **legacy))
+    assert report["review_attestation"]
+    assert report["validated_savings_fraction"] is None
+    assert report["reconciliations"] is None
+    with pytest.raises(InvalidSignature):
+        report_json(FROZEN, discovery, confirmation, synthetic=False, reconciliations=VERIFIED, **legacy)
+
+
+def test_observed_signature_binds_both_reconciliations():
+    discovery, confirmation = measurements()
+    approval = attest(discovery, confirmation, reconciliations=VERIFIED)
+    report = json.loads(report_json(FROZEN, discovery, confirmation, synthetic=False,
+                                    reconciliations=VERIFIED, **approval))
+    assert report["reconciliations"] == {"discovery": "1" * 64, "confirmation": "2" * 64}
+    for evidence in (None, replace(VERIFIED, discovery="3" * 64), replace(VERIFIED, confirmation="3" * 64)):
+        with pytest.raises(InvalidSignature):
+            report_json(FROZEN, discovery, confirmation, synthetic=False, reconciliations=evidence, **approval)
+
+
+@pytest.mark.parametrize("first,second,message", [
+    (None, "2" * 64, "invalid benchmark reconciliation digest"),
+    ("x" * 64, "2" * 64, "invalid benchmark reconciliation digest"),
+    ("1" * 64, "1" * 64, "must be distinct"),
+])
+def test_invalid_reconciliation_digests(first, second, message):
+    with pytest.raises(ValueError, match=message):
+        Reconciliations(first, second)
+
+
+def test_report_rejects_unvalidated_reconciliation_object():
+    discovery, confirmation = measurements()
+    with pytest.raises(ValueError, match="validated benchmark reconciliations"):
+        report_json(FROZEN, discovery, confirmation, synthetic=True, reconciliations={})

@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import asdict
+from pathlib import Path
 
 import pytest
 
@@ -65,7 +66,7 @@ def test_observed_report_requires_separately_provisioned_key(workspace, monkeypa
     monkeypatch.setenv("AUDITOR_BENCHMARK_REVIEW_KEY", approval["trusted_key"].hex())
     benchmark_cli.main(args)
     report = json.loads((root / "observed.json").read_text())
-    assert report["validated_savings_fraction"] is not None
+    assert report["validated_savings_fraction"] is None
     assert report["review_attestation"]["signature_hex"] == approval["signature"].hex()
 
 
@@ -137,3 +138,43 @@ def test_reconcile_bundle_roundtrip(workspace):
         bad = write(root / "bad-bundle.json", invalid)
         with pytest.raises(ValueError, match="invalid attempt receipt bundle"):
             benchmark_cli.main(["reconcile", frozen, "discovery", paths[0], bad, str(root / "bad.json")])
+
+
+def test_observed_report_recomputes_both_signed_receipt_bundles(workspace, monkeypatch):
+    from cryptography.exceptions import InvalidSignature
+    from scripts.benchmark_report import Reconciliations
+    from test_benchmark_receipts import audit, bundle
+
+    root, _, frozen, paths = workspace
+    bundle_paths, digests = {}, {}
+    for phase in ("discovery", "confirmation"):
+        attempts, budget, receipts, _ = bundle(phase)
+        bundle_paths[phase] = write(root / f"{phase}-bundle.json", {
+            "attempts": [asdict(attempt) for attempt in attempts],
+            "budget": asdict(budget),
+            "receipts": [asdict(receipt) for receipt in receipts],
+        })
+        digests[phase] = audit(*bundle(phase), phase=phase)["reconciliation_sha256"]
+    approval = attest(*measurements(), reconciliations=Reconciliations(**digests))
+    signature = root / "v2-signature.hex"
+    signature.write_text(approval["signature"].hex())
+    monkeypatch.setenv("AUDITOR_BENCHMARK_REVIEW_KEY", approval["trusted_key"].hex())
+    output = root / "report.json"
+    args = ["report", frozen, *paths, str(output), "--signature", str(signature)]
+    discovery_flag = ["--discovery-bundle", bundle_paths["discovery"]]
+    confirmation_flag = ["--confirmation-bundle", bundle_paths["confirmation"]]
+    with pytest.raises(ValueError, match="both benchmark receipt bundles"):
+        benchmark_cli.main(args + discovery_flag)
+    with pytest.raises(InvalidSignature):
+        benchmark_cli.main(args)
+    assert not output.exists()
+    benchmark_cli.main(args + discovery_flag + confirmation_flag)
+    report = json.loads(output.read_text())
+    assert report["reconciliations"] == digests
+    assert report["validated_savings_fraction"] is not None
+
+    altered = json.loads(Path(bundle_paths["confirmation"]).read_text())
+    altered["budget"]["max_cost_micros"] += 1
+    write(Path(bundle_paths["confirmation"]), altered)
+    with pytest.raises(InvalidSignature):
+        benchmark_cli.main(args + discovery_flag + confirmation_flag)
