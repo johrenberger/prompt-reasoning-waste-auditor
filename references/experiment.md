@@ -202,3 +202,32 @@ using their independently provisioned key.
 
 The held-out cost cap defines an analysis bound. Live dispatch requires
 separate approved attempt and monetary ceilings and an enforcing supervisor.
+
+#### File-based benchmark workflow
+
+Run `python -m scripts.benchmark_cli` from the repository root. Paths must
+resolve inside the supervisor's `AUDITOR_WORKSPACE`. Use absolute paths
+when running from outside that workspace.
+
+1. Write a JSON specification with `discovery`, `confirmation`, and `models`
+   arrays, plus `monolithic`, `hybrid`, and `evaluator` entries. Each artifact
+   entry has a `label` and a `path`. Supply `seed`, `pairing_seed`, and
+   `confirmation_cost_cap_micros` as integers. Task files should contain the
+   actual frozen task content. Model files should identify the effective model
+   and non-secret configuration. Keep hidden evaluator material in the
+   supervisor workspace.
+2. Run `python -m scripts.benchmark_cli freeze specification.json frozen.json`.
+   This hashes the artifact bytes and emits the design digest and both schedules
+   in one document. Keep the specification and its original files so someone
+   else can reproduce the freeze. The freeze does not execute the schedule.
+3. Place each phase's 240 measurement records in its own JSON array. Use the
+   fields of `scripts.benchmark_report.Measurement`. Generate a synthetic
+   report with `python -m scripts.benchmark_cli report frozen.json discovery.json
+   confirmation.json report.json --synthetic`. For observed evidence, use
+   `--signature signature.hex` and supply the independently provisioned public
+   key as hex in `AUDITOR_BENCHMARK_REVIEW_KEY`. The raw key and signature files
+   stay under supervisor control.
+
+The CLI requires new output files and verifies both frozen schedules before
+reporting. Complete the approved live experiment and independent evidence review
+before publishing any savings claims.
