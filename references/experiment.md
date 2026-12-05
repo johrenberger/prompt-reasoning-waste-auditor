@@ -114,3 +114,15 @@ envelope. Pin the exact `provider/model` and have the supervisor disable
 fallbacks. The result model alone cannot verify which model served all
 requests. Unavailable input buckets remain unknown because the aggregate
 cannot be reconstructed from only part of the usage. [Pinned OpenClaw result contract](https://github.com/openclaw/openclaw/blob/bbd547f54bfc10efb913b662f6d37e05bba0db19/src/commands/agent-exec-result.ts)
+
+### Supervised host dispatch
+
+`adapters.supervised.run_next_host` reserves an attempt and sends the trusted
+supervisor a host-specific argument vector, prompt on stdin, frozen model pin,
+and attempt cost ceiling. The supervisor must enforce isolation, run and
+spending ceilings, fresh sessions, pinned effective settings, and output
+limits before returning a terminal capture. The host flags alone do not
+establish those controls. The ledger records actual cost before parsing
+telemetry, including failed invocations and ceiling breaches. Missing cost
+receipts block subsequent dispatch until reconciled. Configure a real
+supervisor and obtain a run and spending authorization before live use.
