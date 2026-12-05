@@ -7,7 +7,10 @@ import numpy as np
 from scipy.special import logsumexp
 from scipy.stats import t
 
-from statistical_evidence import observed_metrics, paired_evidence
+if __package__:
+    from .statistical_evidence import observed_metrics, paired_evidence
+else:
+    from statistical_evidence import observed_metrics, paired_evidence
 
 
 @dataclass(frozen=True)

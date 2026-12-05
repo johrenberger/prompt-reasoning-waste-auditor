@@ -164,3 +164,41 @@ remains intact, and a concurrent generation change rejects the request.
 To return to baseline, sign `deactivation_payload` for the instruction and
 current generation. Deactivation preserves the prior decisions and evidence
 for audit and leaves the instruction with no active candidate.
+
+### Self-benchmark plan
+
+`scripts.benchmark.Benchmark` freezes the original and modular package
+digests, two model/configuration pins, two task cohorts, the independent
+evaluator, and the schedule and pairing seeds. Each cohort has 20 tasks,
+two models, three repeats, and two architectures, yielding 240 runs for
+discovery and a separately planned 240-run held-out confirmation. The
+held-out cohort uses the statistical engine's minimum sample size. Freeze
+and review task content independently and draw the pairing seed before
+sampling held-out tasks. The planner checks task IDs and digests for overlap.
+
+Schedule identifiers bind the complete frozen design and cohort. Planning
+creates no provider calls or spending authorization. Approve the cohorts
+and their budgets separately before executing either schedule.
+
+`scripts.benchmark_report.report_json` joins measurements for both cohorts
+to the frozen run IDs and rejects missing, duplicate, or out-of-cohort rows.
+Record all attempts in each run's model and tool costs, elapsed time, and
+tool calls. Token fields contain inclusive totals and optional breakdowns.
+An unavailable token field leaves that aggregate unavailable.
+
+The report hashes the frozen design and canonical measurements, records
+the exploratory and held-out results separately, and includes per-model
+and per-architecture totals. The frozen held-out run cost cap is used in
+the confirmatory test. A validated savings figure requires both phases to
+pass and a signature from the trusted independent reviewer over the exact
+design and measurements. Reviewers sign `report_approval_payload` after
+verifying the run receipts, evaluator and evidence provenance. Synthetic
+reports always leave validated savings empty.
+The supervisor provisions the independent reviewer key separately from the
+measurement bundle. Published observed reports retain the signature and key
+fingerprint. Keep the exact design and canonical measurements with any
+published claim so readers can recompute its digest and check the signature
+using their independently provisioned key.
+
+The held-out cost cap defines an analysis bound. Live dispatch requires
+separate approved attempt and monetary ceilings and an enforcing supervisor.
