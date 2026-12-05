@@ -1,5 +1,6 @@
 """Reproducible discovery and held-out reports for the frozen self-benchmark."""
 
+import hashlib
 import json
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
@@ -111,7 +112,8 @@ def report_json(
 ) -> str:
     """Report frozen, independently evaluated outcomes in canonical JSON.
 
-    The trusted reviewer attests observed evidence. Results grant no promotion authority.
+    The supervisor provisions the independent review key separately from
+    measurements and the signature. Results grant no promotion authority.
     """
     if type(synthetic) is not bool:
         raise ValueError("benchmark evidence kind must be explicit")
@@ -126,12 +128,17 @@ def report_json(
         sort_keys=True, separators=(",", ":"),
     )
     benchmark_sha256, measurement_sha256 = benchmark.sha256, digest(evidence_json)
+    attestation = None
     if not synthetic:
         if type(trusted_key) is not bytes or type(signature) is not bytes:
             raise ValueError("observed benchmark evidence requires a trusted signature")
         Ed25519PublicKey.from_public_bytes(trusted_key).verify(
             signature, report_approval_payload(benchmark_sha256, measurement_sha256),
         )
+        attestation = {
+            "review_key_sha256": hashlib.sha256(trusted_key).hexdigest(),
+            "signature_hex": signature.hex(),
+        }
     screen = screen_experiment(
         discovery_plan, [row.outcome() for row in observed["discovery"]], baseline="monolithic",
     )["hybrid"]
@@ -148,6 +155,7 @@ def report_json(
         "benchmark_sha256": benchmark_sha256,
         "measurement_sha256": measurement_sha256,
         "synthetic": synthetic,
+        "review_attestation": attestation,
         "validated_savings_fraction": validated_savings,
         "discovery": {"comparison": asdict(screen), "by_model": _summary(discovery_plan, observed["discovery"])},
         "confirmation": {

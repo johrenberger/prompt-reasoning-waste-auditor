@@ -194,6 +194,11 @@ pass and a signature from the trusted independent reviewer over the exact
 design and measurements. Reviewers sign `report_approval_payload` after
 verifying the run receipts, evaluator and evidence provenance. Synthetic
 reports always leave validated savings empty.
+The supervisor provisions the independent reviewer key separately from the
+measurement bundle. Published observed reports retain the signature and key
+fingerprint. Keep the exact design and canonical measurements with any
+published claim so readers can recompute its digest and check the signature
+using their independently provisioned key.
 
 The held-out cost cap defines an analysis bound. Live dispatch requires
 separate approved attempt and monetary ceilings and an enforcing supervisor.

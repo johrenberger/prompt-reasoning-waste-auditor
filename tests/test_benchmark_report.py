@@ -1,5 +1,6 @@
 """Reference reports built from complete paired synthetic evidence."""
 
+import hashlib
 import json
 from dataclasses import replace
 
@@ -44,6 +45,7 @@ def test_report_is_reproducible_and_tracks_all_run_costs():
     report = json.loads(result)
     assert report["benchmark_sha256"] == FROZEN.sha256
     assert report["synthetic"] is True and report["validated_savings_fraction"] is None
+    assert report["review_attestation"] is None
     arm = report["discovery"]["by_model"]["monolithic"]["model-a"]
     assert arm == {
         "runs": 60, "verified_successes": 15, "critical_violations": 0,
@@ -112,6 +114,11 @@ def test_invalid_run_telemetry(changes, message):
 def test_observed_report_requires_attestation_bound_to_the_measurements():
     discovery, confirmation = measurements()
     approval = attest(discovery, confirmation)
+    valid = json.loads(report_json(FROZEN, discovery, confirmation, synthetic=False, **approval))
+    assert valid["review_attestation"] == {
+        "review_key_sha256": hashlib.sha256(approval["trusted_key"]).hexdigest(),
+        "signature_hex": approval["signature"].hex(),
+    }
     for credentials in ({}, {"trusted_key": approval["trusted_key"]}):
         with pytest.raises(ValueError, match="requires a trusted signature"):
             report_json(FROZEN, discovery, confirmation, synthetic=False, **credentials)
