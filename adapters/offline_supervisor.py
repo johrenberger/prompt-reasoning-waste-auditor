@@ -27,8 +27,13 @@ class OfflineSupervisor:
         request.expected.verify(self.effective)
 
         command = SandboxCommand(self.rootfs, request.argv)
-        executable = (command.rootfs / request.argv[0].lstrip("/")).resolve(strict=True)
-        if not executable.is_relative_to(command.rootfs) or not executable.is_file():
+        relative = Path(request.argv[0].lstrip("/"))
+        if ".." in relative.parts or relative.parts[:1] in {("dev",), ("proc",), ("tmp",), ("work",)}:
+            raise ValueError("fixture executable path crosses a sandbox mount or parent directory")
+        executable = command.rootfs / relative
+        # Launch the same root-relative path that was hashed. Host-side
+        # symlink resolution can differ after Bubblewrap changes the root.
+        if executable.resolve(strict=True) != executable or not executable.is_file():
             raise ValueError("fixture executable must be a file inside the sealed root")
         digest = hashlib.sha256()
         with executable.open("rb") as stream:

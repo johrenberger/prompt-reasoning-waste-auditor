@@ -71,6 +71,17 @@ def test_rejects_executable_outside_root_or_directory(tmp_path):
         supervisor(request)
 
 
+def test_rejects_in_root_links_and_paths_shadowed_by_sandbox_mounts(tmp_path):
+    request = request_for(tmp_path)
+    supervisor = OfflineSupervisor(tmp_path, PIN)
+    (tmp_path / "link").symlink_to(tmp_path / "fixture")
+    with pytest.raises(ValueError, match="inside the sealed root"):
+        supervisor(replace(request, argv=("/link",)))
+    for path in ("/dev/fixture", "/proc/fixture", "/tmp/fixture", "/work/fixture", "/parent/../fixture"):
+        with pytest.raises(ValueError, match="crosses a sandbox mount"):
+            supervisor(replace(request, argv=(path,)))
+
+
 @pytest.mark.skipif(os.environ.get("AUDITOR_RUN_NAMESPACE_SMOKE") != "1",
                     reason="requires Bubblewrap, a static C compiler, and user namespaces")
 def test_real_namespace_smoke_for_all_host_adapters(tmp_path):
