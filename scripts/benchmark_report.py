@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 
@@ -98,17 +99,39 @@ def _summary(plan, rows):
     return output
 
 
-def report_approval_payload(benchmark_sha256: str, measurement_sha256: str) -> bytes:
+@dataclass(frozen=True)
+class Reconciliations:
+    discovery: str
+    confirmation: str
+
+    def __post_init__(self):
+        for value in (self.discovery, self.confirmation):
+            if type(value) is not str or not re.fullmatch("[0-9a-f]{64}", value):
+                raise ValueError("invalid benchmark reconciliation digest")
+        if self.discovery == self.confirmation:
+            raise ValueError("benchmark phase reconciliation digests must be distinct")
+
+
+def report_approval_payload(
+    benchmark_sha256: str, measurement_sha256: str, *, reconciliations: Reconciliations | None = None,
+) -> bytes:
     """Bind the reviewer's observation attestation to the exact report inputs."""
-    return json.dumps(
-        ["auditor-benchmark-observed-v1", benchmark_sha256, measurement_sha256],
-        separators=(",", ":"),
-    ).encode("utf-8")
+    if reconciliations is None:
+        payload = ["auditor-benchmark-observed-v1", benchmark_sha256, measurement_sha256]
+    else:
+        if type(reconciliations) is not Reconciliations:
+            raise ValueError("validated benchmark reconciliations required")
+        payload = [
+            "auditor-benchmark-observed-v2", benchmark_sha256, measurement_sha256,
+            reconciliations.discovery, reconciliations.confirmation,
+        ]
+    return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
 
 def report_json(
     benchmark: Benchmark, discovery: Iterable[Measurement], confirmation: Iterable[Measurement],
     *, synthetic: bool, trusted_key: bytes | None = None, signature: bytes | None = None,
+    reconciliations: Reconciliations | None = None,
 ) -> str:
     """Report frozen, independently evaluated outcomes in canonical JSON.
 
@@ -128,12 +151,13 @@ def report_json(
         sort_keys=True, separators=(",", ":"),
     )
     benchmark_sha256, measurement_sha256 = benchmark.sha256, digest(evidence_json)
+    payload = report_approval_payload(benchmark_sha256, measurement_sha256, reconciliations=reconciliations)
     attestation = None
     if not synthetic:
         if type(trusted_key) is not bytes or type(signature) is not bytes:
             raise ValueError("observed benchmark evidence requires a trusted signature")
         Ed25519PublicKey.from_public_bytes(trusted_key).verify(
-            signature, report_approval_payload(benchmark_sha256, measurement_sha256),
+            signature, payload,
         )
         attestation = {
             "review_key_sha256": hashlib.sha256(trusted_key).hexdigest(),
@@ -148,14 +172,15 @@ def report_json(
         baseline="monolithic",
     )["hybrid"]
     validated_savings = None
-    if not synthetic and screen.passes_screen and confirm.passes_screen:
+    if not synthetic and reconciliations is not None and screen.passes_screen and confirm.passes_screen:
         validated_savings = confirm.observed_savings
     report = {
-        "version": 1,
+        "version": 2,
         "benchmark_sha256": benchmark_sha256,
         "measurement_sha256": measurement_sha256,
         "synthetic": synthetic,
         "review_attestation": attestation,
+        "reconciliations": asdict(reconciliations) if reconciliations is not None else None,
         "validated_savings_fraction": validated_savings,
         "discovery": {"comparison": asdict(screen), "by_model": _summary(discovery_plan, observed["discovery"])},
         "confirmation": {

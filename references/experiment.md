@@ -268,3 +268,18 @@ attempt order, receipts, and measurements. Retain the source bundle with
 the summary for independent review. The reviewer still establishes source
 provenance and verifies the split between model and tool costs before
 attesting the report.
+
+#### Bind reconciliations to an observed report
+
+To report validated savings, reconcile both cohorts and sign
+`report_approval_payload` with a `Reconciliations` value containing the
+discovery and confirmation digests. Supply `--discovery-bundle` and
+`--confirmation-bundle` together on the report command. The CLI recomputes
+both digests from the supplied bundles and measurements before verifying
+the signature. It rejects a signature made over another bundle.
+
+Version 2 reports include both digests when available. An older signature
+over only the design and measurements still supports a descriptive report.
+Validated savings require the receipt-bound signature and passing results
+from both phases. Keep both input bundles with the published report for
+independent verification.
