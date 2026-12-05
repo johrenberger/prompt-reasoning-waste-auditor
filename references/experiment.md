@@ -247,3 +247,24 @@ The supervisor must enforce network and process isolation, bind credentials
 to the approved gateway, and enforce hard limits before provider requests.
 A signed batch does not configure a gateway. Keep unresolved receipts for
 reconciliation before continuing the batch.
+
+#### Reconcile attempts before signing observed results
+
+For each cohort, export the approved `budget`, ordered `attempts`, and
+final `receipts` from the supervisor. The bundle is a JSON object with those
+three fields. Use the fields of `harness.plan.Budget`, `harness.plan.Attempt`,
+and `harness.ledger.Receipt`. Each receipt includes its nested attempt and
+integer `cost_micros`.
+
+Run `python -m scripts.benchmark_cli reconcile frozen.json discovery
+discovery.json attempt-bundle.json reconciliation.json`. Use the
+`confirmation` phase for the held-out bundle. Every planned attempt,
+including each retry and unsuccessful attempt, needs a final receipt.
+A missing receipt, a ceiling breach, or a mismatch between the sum of
+receipts and the measured model plus tool cost blocks reconciliation.
+
+The reconciliation digest binds the frozen phase, approved budget and
+attempt order, receipts, and measurements. Retain the source bundle with
+the summary for independent review. The reviewer still establishes source
+provenance and verifies the split between model and tool costs before
+attesting the report.

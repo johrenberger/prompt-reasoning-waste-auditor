@@ -58,10 +58,8 @@ def _freeze(specification):
     }, sort_keys=True, separators=(",", ":"))
 
 
-def _report(args):
-    from scripts.benchmark_report import Measurement, report_json
-
-    frozen = load(args.frozen)
+def _read_frozen(path):
+    frozen = load(path)
     if not isinstance(frozen, dict) or set(frozen) != {"version", "benchmark_sha256", "design", "plans"}:
         raise ValueError("invalid frozen benchmark document")
     if type(frozen["version"]) is not int or frozen["version"] != 1:
@@ -70,12 +68,22 @@ def _report(args):
     if frozen["benchmark_sha256"] != benchmark.sha256 or frozen["plans"] != benchmark.plans():
         raise ValueError("frozen benchmark digest or schedules differ")
 
-    def measurements(path):
-        rows = load(path)
-        if type(rows) is not list or len(rows) != 240:
-            raise ValueError("expected 240 benchmark measurements")
-        return [Measurement(**row) for row in rows]
+    return benchmark
 
+
+def _measurements(path):
+    from scripts.benchmark_report import Measurement
+
+    rows = load(path)
+    if type(rows) is not list or len(rows) != 240:
+        raise ValueError("expected 240 benchmark measurements")
+    return [Measurement(**row) for row in rows]
+
+
+def _report(args):
+    from scripts.benchmark_report import report_json
+
+    benchmark = _read_frozen(args.frozen)
     credentials = {}
     if not args.synthetic:
         key = os.environ.get("AUDITOR_BENCHMARK_REVIEW_KEY")
@@ -83,9 +91,27 @@ def _report(args):
             raise ValueError("trusted benchmark review key is required")
         credentials = dict(trusted_key=bytes.fromhex(key), signature=bytes.fromhex(read(args.signature).strip()))
     return report_json(
-        benchmark, measurements(args.discovery), measurements(args.confirmation),
+        benchmark, _measurements(args.discovery), _measurements(args.confirmation),
         synthetic=args.synthetic, **credentials,
     )
+
+
+def _reconcile(args):
+    from harness.ledger import Receipt
+    from harness.plan import Attempt, Budget
+    from scripts.benchmark_receipts import reconcile
+
+    bundle = load(args.bundle)
+    if not isinstance(bundle, dict) or bundle.keys() != {"budget", "attempts", "receipts"}:
+        raise ValueError("invalid attempt receipt bundle")
+    result = reconcile(
+        _read_frozen(args.frozen), args.phase,
+        tuple(Attempt(**row) for row in bundle["attempts"]),
+        budget=Budget(**bundle["budget"]),
+        receipts=(Receipt(Attempt(**row["attempt"]), row["cost_micros"]) for row in bundle["receipts"]),
+        measurements=_measurements(args.measurements),
+    )
+    return json.dumps(result, sort_keys=True, separators=(",", ":"))
 
 
 def main(argv=None):
@@ -102,8 +128,19 @@ def main(argv=None):
     provenance = report.add_mutually_exclusive_group(required=True)
     provenance.add_argument("--synthetic", action="store_true")
     provenance.add_argument("--signature")
+    reconcile = commands.add_parser("reconcile")
+    reconcile.add_argument("frozen")
+    reconcile.add_argument("phase", choices=("discovery", "confirmation"))
+    reconcile.add_argument("measurements")
+    reconcile.add_argument("bundle")
+    reconcile.add_argument("output")
     args = parser.parse_args(argv)
-    result = _freeze(args.specification) if args.command == "freeze" else _report(args)
+    if args.command == "freeze":
+        result = _freeze(args.specification)
+    elif args.command == "report":
+        result = _report(args)
+    else:
+        result = _reconcile(args)
     with workspace_file(args.output, "w") as stream:
         stream.write(result + "\n")
 
