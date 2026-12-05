@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from registry.evidence import Evidence, EvidenceStore
 from registry.policy import Policy
-from registry.promotion import Context, PromotionRegistry, approval_payload
+from registry.promotion import Context, PromotionRegistry, approval_payload, deactivation_payload
 
 
 POLICY = Policy(("model-v1",), ("reviewed",))
@@ -189,3 +189,27 @@ def test_legacy_registry_migrates_in_place(tmp_path):
         db.execute("INSERT INTO utility_promotion VALUES (?, ?, ?, ?)", ("I-1", 1, identity, sign(signer, identity)))
     reopened = PromotionRegistry(path, trusted_key=signer.public_key().public_bytes_raw())
     assert active(reopened, "I-1") == EVIDENCE
+
+
+def test_signed_deactivation_of_first_approval_persists_baseline(registry):
+    path, signer, store, promotions = registry
+    identity = store.add(EVIDENCE)
+    empty_signature = signer.sign(deactivation_payload("I-1", previous_generation=0))
+    with pytest.raises(ValueError, match="no prior registry decision"):
+        promotions.deactivate("I-1", previous_generation=0, signature=empty_signature)
+
+    promotions.promote(identity, context=CONTEXT, previous_generation=0, signature=sign(signer, identity))
+    with pytest.raises(InvalidSignature):
+        promotions.deactivate("I-1", previous_generation=1, signature=sign(signer, identity, 1))
+    signature = signer.sign(deactivation_payload("I-1", previous_generation=1))
+    assert promotions.deactivate("I-1", previous_generation=1, signature=signature) == 2
+    reopened = PromotionRegistry(path, trusted_key=signer.public_key().public_bytes_raw())
+    assert active(reopened, "I-1") is None
+    assert reopened.generation("I-1") == 2
+    assert store.get(identity) == EVIDENCE
+    with pytest.raises(ValueError, match="registry generation changed"):
+        reopened.deactivate("I-1", previous_generation=1, signature=signature)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE utility_promotion SET evidence_sha256 = ? WHERE generation = 2", (identity,))
+    with pytest.raises(ValueError, match="invalid stored deactivation"):
+        active(reopened, "I-1")

@@ -22,12 +22,25 @@ class Context:
         return self == Context(evidence.baseline_sha256, evidence.inventory_sha256, evidence.policy_sha256)
 
 
+def _valid_generation(previous_generation):
+    if type(previous_generation) is not int or not 0 <= previous_generation < 2**63 - 1:
+        raise ValueError("invalid previous registry generation")
+
+
+def deactivation_payload(instruction_id: str, *, previous_generation: int) -> bytes:
+    """Bytes the reviewer signs to return an instruction to baseline."""
+    _valid_generation(previous_generation)
+    return json.dumps(
+        ["utility-registry-deactivation-v1", instruction_id, previous_generation],
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
 def approval_payload(
     evidence_sha256: str, *, previous_generation: int, rollback_to: int | None = None,
 ) -> bytes:
     """Bytes the independent reviewer signs after validating held-out evidence."""
-    if type(previous_generation) is not int or not 0 <= previous_generation < 2**63 - 1:
-        raise ValueError("invalid previous registry generation")
+    _valid_generation(previous_generation)
     if rollback_to is None:
         fields = ["utility-registry-promotion-v1", evidence_sha256, previous_generation]
     else:
@@ -84,6 +97,32 @@ class PromotionRegistry:
             raise ValueError("rollback target required")
         return self._append(evidence_sha256, context, previous_generation, signature, rollback_to)
 
+    def deactivate(self, instruction_id: str, *, previous_generation: int, signature: bytes) -> int:
+        """Return to baseline with an independently signed, append-only decision."""
+        self._key.verify(signature, deactivation_payload(instruction_id, previous_generation=previous_generation))
+        with closing(sqlite3.connect(self._path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            generation = self._require_current(db, instruction_id, previous_generation)
+            if not generation:
+                raise ValueError("instruction has no prior registry decision")
+            self._insert(db, instruction_id, generation + 1, "", signature, 0)
+        return generation + 1
+
+    def _require_current(self, db, instruction_id, previous_generation):
+        latest = self._latest(db, instruction_id)
+        generation = latest[0] if latest else 0
+        if generation != previous_generation:
+            raise ValueError("registry generation changed")
+        return generation
+
+    @staticmethod
+    def _insert(db, instruction_id, generation, evidence_sha256, signature, rollback_to):
+        db.execute(
+            "INSERT INTO utility_promotion "
+            "(instruction_id, generation, evidence_sha256, signature, rollback_to) VALUES (?, ?, ?, ?, ?)",
+            (instruction_id, generation, evidence_sha256, signature, rollback_to),
+        )
+
     def _append(self, evidence_sha256, context, previous_generation, signature, rollback_to):
         self._key.verify(signature, approval_payload(
             evidence_sha256, previous_generation=previous_generation, rollback_to=rollback_to,
@@ -93,10 +132,7 @@ class PromotionRegistry:
             raise ValueError("evidence missing or stale for the current registry context")
         with closing(sqlite3.connect(self._path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            latest = self._latest(db, evidence.instruction_id)
-            generation = latest[0] if latest else 0
-            if generation != previous_generation:
-                raise ValueError("registry generation changed")
+            generation = self._require_current(db, evidence.instruction_id, previous_generation)
             if rollback_to is not None:
                 historical = db.execute(
                     "SELECT generation, evidence_sha256, signature, rollback_to FROM utility_promotion "
@@ -105,16 +141,17 @@ class PromotionRegistry:
                 ).fetchone()
                 if historical is None or historical[1] != evidence_sha256:
                     raise ValueError("rollback target does not match prior approved evidence")
-                self._verify(historical)
-            db.execute(
-                "INSERT INTO utility_promotion "
-                "(instruction_id, generation, evidence_sha256, signature, rollback_to) VALUES (?, ?, ?, ?, ?)",
-                (evidence.instruction_id, generation + 1, evidence_sha256, signature, rollback_to),
-            )
+                self._verify(historical, evidence.instruction_id)
+            self._insert(db, evidence.instruction_id, generation + 1, evidence_sha256, signature, rollback_to)
         return generation + 1
 
-    def _verify(self, row):
+    def _verify(self, row, instruction_id):
         generation, identity, signature, rollback_to = row
+        if rollback_to == 0:
+            if identity != "":
+                raise ValueError("invalid stored deactivation")
+            self._key.verify(signature, deactivation_payload(instruction_id, previous_generation=generation - 1))
+            return None
         self._key.verify(signature, approval_payload(
             identity, previous_generation=generation - 1, rollback_to=rollback_to,
         ))
@@ -135,7 +172,10 @@ class PromotionRegistry:
             row = self._latest(db, instruction_id)
         if row is None:
             return None
-        evidence = self._evidence.get(self._verify(row))
+        identity = self._verify(row, instruction_id)
+        if identity is None:
+            return None
+        evidence = self._evidence.get(identity)
         if evidence is None or evidence.instruction_id != instruction_id:
             raise ValueError("stored promotion does not bind to its evidence")
         return evidence if context.matches(evidence) else None
