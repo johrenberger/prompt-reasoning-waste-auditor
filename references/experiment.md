@@ -138,3 +138,16 @@ model pin. It accepts zero-cost attempts, verifies the executable digest,
 and runs the pinned command in Bubblewrap without network access. The Linux
 namespace CI job exercises all three host formats through this supervisor
 using static fixture executables.
+
+### Registry promotion
+
+The utility registry stores provenance references as versioned records.
+An independent reviewer signs `registry.promotion.approval_payload` after
+verifying the frozen candidate, statistical evidence, and held-out results.
+The supervisor provisions the review public key and current baseline,
+inventory, and policy digests from its trusted configuration. Promotion binds
+the signature to the evidence digest and the previous instruction generation.
+The registry verifies the signature and context before changing the active
+decision, and concurrent decisions for the same generation have one winner.
+Active reads recheck the signature and current context. Stale evidence stays
+in history and is unavailable for activation under a changed context.
