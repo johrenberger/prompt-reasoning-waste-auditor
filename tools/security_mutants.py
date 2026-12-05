@@ -48,7 +48,7 @@ def main():
     results = {}
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        for name in ("adapters", "harness", "scripts", "tests", "tools"):
+        for name in ("adapters", "harness", "registry", "scripts", "tests", "tools"):
             shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns("__pycache__"))
         target = root / "scripts/audit.py"
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")

@@ -138,3 +138,29 @@ model pin. It accepts zero-cost attempts, verifies the executable digest,
 and runs the pinned command in Bubblewrap without network access. The Linux
 namespace CI job exercises all three host formats through this supervisor
 using static fixture executables.
+
+### Registry promotion
+
+The utility registry stores provenance references as versioned records.
+An independent reviewer signs `registry.promotion.approval_payload` after
+verifying the frozen candidate, statistical evidence, and held-out results.
+The supervisor provisions a review public key dedicated to the registry and current baseline,
+inventory, and policy digests from its trusted configuration. Promotion binds
+the signature to the evidence digest and the previous instruction generation.
+The registry verifies the signature and context before changing the active
+decision, and concurrent decisions for the same generation have one winner.
+Active reads recheck the signature and current context. Stale evidence stays
+in history and is unavailable for activation under a changed context.
+Supply the current `registry.policy.Policy`, exact model ID, and task tags
+when reading active evidence. The policy digest must match the trusted
+context. The model must appear in its allowlist, and the task must have
+every required tag.
+
+Rollback appends a fresh signed generation for a previously approved
+decision under the current context. Sign the evidence digest, current
+generation, and target generation with `approval_payload(..., rollback_to=...)`.
+The rollback and promotion signing formats use separate domains. History
+remains intact, and a concurrent generation change rejects the request.
+To return to baseline, sign `deactivation_payload` for the instruction and
+current generation. Deactivation preserves the prior decisions and evidence
+for audit and leaves the instruction with no active candidate.
