@@ -140,7 +140,7 @@ jobs:
       - name: Verify real process isolation
         env:
           AUDITOR_RUN_NAMESPACE_SMOKE: '1'
-        run: python -m pytest -q tests/test_harness_sandbox.py -k real_namespace_smoke
+        run: python -m pytest -q tests/test_harness_sandbox.py tests/test_adapter_offline_supervisor.py -k real_namespace_smoke
 
   gate:
     name: CI gate

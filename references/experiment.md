@@ -85,3 +85,56 @@ Experimental analysis requires NumPy and SciPy. The local audit CLI has no
 dependency on either.
 
 Primary metrics: verified success and total cost divided by verified successes, including failures. Record input, cached input, output, reasoning tokens (if exposed), latency and tool calls; avoid double counting. No successes means undefined cost per success. Task is the independent sampling unit. Preserve all paired observations within each task. Provider execution and evidence provenance are handled outside the statistical screen.
+
+### Codex CLI telemetry
+
+`adapters.codex.read_usage` reads recorded `codex exec --json` output for
+one fresh invocation and returns normalized token counters. Supply the frozen
+model/configuration pin and the effective pin observed by the trusted
+supervisor. The JSONL stream carries cumulative thread usage without model or
+resume provenance, so the caller must attest that the invocation was fresh.
+An all-zero fallback is treated as unavailable telemetry. The adapter returns
+counts only, including cache writes when reported.
+
+Reference format and fallback behavior are pinned to the upstream [event
+schema](https://github.com/openai/codex/blob/396cf6b0d1c84b426aa6c7b5771d4e111393d12d/codex-rs/exec/src/exec_events.rs)
+and [event producer](https://github.com/openai/codex/blob/396cf6b0d1c84b426aa6c7b5771d4e111393d12d/codex-rs/exec/src/event_processor_with_jsonl_output.rs).
+
+### Claude Code and OpenClaw telemetry
+
+`adapters.claude_code.read_usage` reads a recorded single-shot JSON result
+from a fresh session. It uses `modelUsage` to account for subagents and
+rejects results that report any model other than the frozen model. The
+supervisor still verifies the effective configuration and session freshness.
+Claude Code reports input, cache reads, and cache writes separately. Thinking
+tokens are part of the output total when reported. [Claude Code cost tracking](https://code.claude.com/docs/en/agent-sdk/cost-tracking)
+
+`adapters.openclaw.read_usage` reads the OpenClaw `agent exec` process JSON
+envelope. Pin the exact `provider/model` and have the supervisor disable
+fallbacks. The result model alone cannot verify which model served all
+requests. Unavailable input buckets remain unknown because the aggregate
+cannot be reconstructed from only part of the usage. [Pinned OpenClaw result contract](https://github.com/openclaw/openclaw/blob/bbd547f54bfc10efb913b662f6d37e05bba0db19/src/commands/agent-exec-result.ts)
+
+### Supervised host dispatch
+
+`adapters.supervised.HostPlan` freezes one invocation per scheduled run.
+Its digest binds the host, executable SHA-256, argument vector, model and
+configuration, and prompt digest. Create the ledger with
+`manifest_sha256=plan.sha256` on the trusted supervisor side.
+`run_next_host` checks plan coverage and the ledger binding before reserving
+the next attempt. It sends the trusted supervisor the pinned executable,
+argument vector, prompt on stdin, model pin, and attempt cost ceiling. The
+supervisor verifies the executable before launch and must enforce isolation, run and
+spending ceilings, fresh sessions, pinned effective settings, and output
+limits before returning a terminal capture. The host flags alone do not
+establish those controls. The ledger records actual cost before parsing
+telemetry, including failed invocations and ceiling breaches. Missing cost
+receipts block subsequent dispatch until reconciled. Configure a real
+supervisor and obtain a run and spending authorization before live use.
+
+For offline fixtures, use `adapters.offline_supervisor.OfflineSupervisor`
+with a sealed, credential-free runtime root and the fixture's effective
+model pin. It accepts zero-cost attempts, verifies the executable digest,
+and runs the pinned command in Bubblewrap without network access. The Linux
+namespace CI job exercises all three host formats through this supervisor
+using static fixture executables.

@@ -1,6 +1,7 @@
 """Durable, append-only attempt reservations and cost receipts."""
 
 import json
+import re
 import sqlite3
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
@@ -50,12 +51,23 @@ class AttemptLedger:
     no authority to dispatch.
     """
 
-    def __init__(self, path: Path, attempts: tuple[Attempt, ...], *, budget: Budget):
+    def __init__(
+        self, path: Path, attempts: tuple[Attempt, ...], *, budget: Budget,
+        manifest_sha256: str | None = None,
+    ):
+        if manifest_sha256 is not None and (
+            type(manifest_sha256) is not str or not re.fullmatch("[0-9a-f]{64}", manifest_sha256)
+        ):
+            raise ValueError("invalid execution manifest digest")
+        self._manifest_sha256 = manifest_sha256
         self._reserved_cost_micros = preflight(attempts, budget=budget)
         self._path = path.resolve()
         self._attempts = attempts
         self._ordinals = {attempt: ordinal for ordinal, attempt in enumerate(attempts)}
-        manifest = json.dumps([asdict(budget), [asdict(attempt) for attempt in attempts]])
+        manifest_parts = [asdict(budget), [asdict(attempt) for attempt in attempts]]
+        if manifest_sha256 is not None:
+            manifest_parts.append(manifest_sha256)
+        manifest = json.dumps(manifest_parts)
         with self._transaction() as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS plan "
@@ -79,6 +91,10 @@ class AttemptLedger:
     def reserved_cost_micros(self):
         return self._reserved_cost_micros
 
+    @property
+    def run_ids(self):
+        return frozenset(attempt.run_id for attempt in self._attempts)
+
     @contextmanager
     def _transaction(self):
         with closing(sqlite3.connect(self._path)) as db, db:
@@ -98,8 +114,10 @@ class AttemptLedger:
             ordinal = self._pending_ordinal(db)
             return self._attempts[ordinal] if ordinal is not None else None
 
-    def reserve_next(self):
+    def reserve_next(self, *, manifest_sha256: str | None = None):
         """Reserve the next attempt once, including its entire preflight cap."""
+        if manifest_sha256 != self._manifest_sha256:
+            raise ValueError("reservation does not match the frozen execution manifest")
         with self._transaction() as db:
             if self._pending_ordinal(db) is not None:
                 raise ValueError("reconcile the outstanding reservation before dispatch")
