@@ -22,6 +22,8 @@ MUTANTS = {
     "hardlink": ("require(info.st_nlink == 1, 'workspace file must have one link')", "pass"),
     "regular_file": ("require(stat.S_ISREG(info.st_mode), 'workspace file must be regular')", "pass"),
     "input_ceiling": ("require(len(data)<=8_388_608,'input too large')", "pass"),
+    "unique_json_fields": ('require(key not in result, "duplicate JSON object field")', "pass"),
+    "json_nesting_ceiling": ('require(depth <= MAX_JSON_DEPTH, "JSON nesting exceeds parser limits")', "pass"),
     "cycle": ("require(visited==len(graph),'dependency cycle')", "pass"),
 }
 
@@ -40,6 +42,8 @@ WITNESSES = {
     "hardlink": ("test_hardlink_input_rejected", "DID NOT RAISE"),
     "regular_file": ("test_fifo_input_rejected", "DID NOT RAISE"),
     "input_ceiling": ("test_workspace_boundaries", "DID NOT RAISE"),
+    "unique_json_fields": ("test_strict_json_documents", "DID NOT RAISE"),
+    "json_nesting_ceiling": ("test_strict_json_documents", "DID NOT RAISE"),
     "cycle": ("test_deep_dependency_chain", "DID NOT RAISE"),
 }
 
