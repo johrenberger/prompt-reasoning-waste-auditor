@@ -96,7 +96,7 @@ class HostCapture:
     effective: ModelPin
     fresh_session: bool
     executable_sha256: str
-    stdout: str = field(repr=False)
+    stdout: str | None = field(repr=False)
 
 
 @dataclass(frozen=True)

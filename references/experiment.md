@@ -131,3 +131,10 @@ establish those controls. The ledger records actual cost before parsing
 telemetry, including failed invocations and ceiling breaches. Missing cost
 receipts block subsequent dispatch until reconciled. Configure a real
 supervisor and obtain a run and spending authorization before live use.
+
+For offline fixtures, use `adapters.offline_supervisor.OfflineSupervisor`
+with a sealed, credential-free runtime root and the fixture's effective
+model pin. It accepts zero-cost attempts, verifies the executable digest,
+and runs the pinned command in Bubblewrap without network access. The Linux
+namespace CI job exercises all three host formats through this supervisor
+using static fixture executables.

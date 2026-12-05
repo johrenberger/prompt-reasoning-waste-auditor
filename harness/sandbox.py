@@ -15,6 +15,12 @@ from harness.offline import ProviderResult, run_next_offline
 _MAX_OUTPUT = 1_048_576
 
 
+class SandboxCommandFailed(RuntimeError):
+    def __init__(self, exit_code: int):
+        super().__init__("sandbox command failed")
+        self.exit_code = exit_code
+
+
 @dataclass(frozen=True)
 class SandboxCommand:
     """A supervisor-selected command inside a sealed, non-secret root filesystem."""
@@ -33,6 +39,10 @@ class SandboxCommand:
         ):
             raise ValueError("sandbox requires an absolute in-sandbox command")
         object.__setattr__(self, "rootfs", rootfs)
+
+    def run(self, payload: bytes) -> bytes:
+        """Run the command in a fresh sandbox and return its bounded stdout."""
+        return _run(self, payload)
 
 
 def _run(command: SandboxCommand, payload: bytes) -> bytes:
@@ -65,8 +75,9 @@ def _run(command: SandboxCommand, payload: bytes) -> bytes:
                     output.extend(chunk)
                     if len(output) > _MAX_OUTPUT:
                         raise ValueError("sandbox output exceeds byte limit")
-                if process.wait(timeout=max(0, deadline - time.monotonic())) != 0:
-                    raise RuntimeError("sandbox command failed")
+                exit_code = process.wait(timeout=max(0, deadline - time.monotonic()))
+                if exit_code != 0:
+                    raise SandboxCommandFailed(exit_code)
             except BaseException:
                 process.kill()
                 raise
