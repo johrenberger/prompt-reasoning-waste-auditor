@@ -22,6 +22,7 @@ FROZEN = Benchmark(
     evaluator=artifact("evaluator"),
     seed=27,
     pairing_seed=38,
+    confirmation_cost_cap_micros=10,
 )
 
 
@@ -70,6 +71,9 @@ def test_frozen_changes_invalidate_run_namespaces(change):
     ({"confirmation": (Artifact("copy", FROZEN.discovery[0].sha256),) + FROZEN.confirmation[1:]},
      "task content must be distinct"),
     ({"seed": True}, "invalid benchmark seed"),
+    ({"confirmation_cost_cap_micros": True}, "frozen confirmation run cost cap"),
+    ({"confirmation_cost_cap_micros": 0}, "frozen confirmation run cost cap"),
+    ({"confirmation_cost_cap_micros": 2**53 + 1}, "frozen confirmation run cost cap"),
     ({"pairing_seed": -1}, "invalid benchmark seed"),
     ({"pairing_seed": 2**128}, "invalid benchmark seed"),
 ])

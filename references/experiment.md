@@ -179,3 +179,21 @@ sampling held-out tasks. The planner checks task IDs and digests for overlap.
 Schedule identifiers bind the complete frozen design and cohort. Planning
 creates no provider calls or spending authorization. Approve the cohorts
 and their budgets separately before executing either schedule.
+
+`scripts.benchmark_report.report_json` joins measurements for both cohorts
+to the frozen run IDs and rejects missing, duplicate, or out-of-cohort rows.
+Record all attempts in each run's model and tool costs, elapsed time, and
+tool calls. Token fields contain inclusive totals and optional breakdowns.
+An unavailable token field leaves that aggregate unavailable.
+
+The report hashes the frozen design and canonical measurements, records
+the exploratory and held-out results separately, and includes per-model
+and per-architecture totals. The frozen held-out run cost cap is used in
+the confirmatory test. A validated savings figure requires both phases to
+pass and a signature from the trusted independent reviewer over the exact
+design and measurements. Reviewers sign `report_approval_payload` after
+verifying the run receipts, evaluator and evidence provenance. Synthetic
+reports always leave validated savings empty.
+
+The held-out cost cap defines an analysis bound. Live dispatch requires
+separate approved attempt and monetary ceilings and an enforcing supervisor.

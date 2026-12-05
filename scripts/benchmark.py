@@ -36,6 +36,7 @@ class Benchmark:
     evaluator: Artifact
     seed: int
     pairing_seed: int
+    confirmation_cost_cap_micros: int
 
     def __post_init__(self):
         _validate_artifacts(self.discovery, 20, "discovery tasks")
@@ -55,6 +56,8 @@ class Benchmark:
         for seed in (self.seed, self.pairing_seed):
             if type(seed) is not int or not 0 <= seed < 2**128:
                 raise ValueError("invalid benchmark seed")
+        if type(self.confirmation_cost_cap_micros) is not int or not 0 < self.confirmation_cost_cap_micros <= 2**53:
+            raise ValueError("invalid frozen confirmation run cost cap")
 
     @property
     def sha256(self):
