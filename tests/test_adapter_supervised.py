@@ -3,10 +3,12 @@
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from adapters.contracts import ModelPin, Tokens
+from adapters import supervised
 from adapters.supervised import HostCapture, HostInvocation, HostPlan, run_next_host
 from harness.ledger import AttemptLedger
 from harness.plan import Attempt, Budget
@@ -225,3 +227,22 @@ def test_ledger_rejects_invalid_binding_and_unbound_reservation(tmp_path):
     with pytest.raises(ValueError, match="frozen execution manifest"):
         ledger.reserve_next()
     assert ledger.pending_attempt() is None
+
+
+def test_rejects_unvalidated_manifest_claims(tmp_path):
+    ledger, _ = plan(tmp_path, unexpected)
+    formal = HostPlan((invocation(),))
+    claim = SimpleNamespace(sha256=formal.sha256, invocations=(invocation(prompt="changed"),))
+    with pytest.raises(ValueError, match="validated host manifest"):
+        run_next_host(ledger, authorized=True, plan=claim, supervisor=unexpected)
+    assert ledger.pending_attempt() is None
+
+
+def test_approved_argv_does_not_change_with_command_defaults(monkeypatch):
+    entry = invocation()
+    manifest = HostPlan((entry,))
+    initial = entry.argv
+    monkeypatch.setitem(supervised._COMMANDS, "codex", ("different",))
+    assert entry.argv == initial
+    assert HostPlan((entry,)).sha256 == manifest.sha256
+    assert HostPlan((invocation(),)).sha256 != manifest.sha256

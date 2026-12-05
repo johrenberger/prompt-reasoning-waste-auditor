@@ -28,6 +28,7 @@ class HostInvocation:
     executable_sha256: str
     expected: ModelPin
     prompt: str = field(repr=False)
+    argv: tuple[str, ...] = field(init=False)
 
     def __post_init__(self):
         if type(self.run_id) is not str or not self.run_id:
@@ -44,18 +45,14 @@ class HostInvocation:
             raise ValueError("host prompt must be nonempty text")
         if len(self.stdin) > 4_194_304:
             raise ValueError("host prompt exceeds byte limit")
+        argv = (str(self.executable), *_COMMANDS[self.host], "--model", self.expected.model_id)
+        if self.host == "codex":
+            argv += ("-",)
+        object.__setattr__(self, "argv", argv)
 
     @property
     def stdin(self) -> bytes:
         return self.prompt.encode("utf-8")
-
-    @property
-    def argv(self) -> tuple[str, ...]:
-        argv = (str(self.executable), *_COMMANDS[self.host], "--model", self.expected.model_id)
-        if self.host == "codex":
-            argv += ("-",)
-        return argv
-
 
 @dataclass(frozen=True)
 class HostPlan:
@@ -127,6 +124,8 @@ def run_next_host(
     """
     if authorized is not True:
         raise ValueError("explicit host execution authorization required")
+    if type(plan) is not HostPlan:
+        raise ValueError("validated host manifest required")
     invocations = {entry.run_id: entry for entry in plan.invocations}
     if invocations.keys() != ledger.run_ids:
         raise ValueError("host manifest must cover exactly the scheduled runs")
