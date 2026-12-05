@@ -99,3 +99,18 @@ counts only, including cache writes when reported.
 Reference format and fallback behavior are pinned to the upstream [event
 schema](https://github.com/openai/codex/blob/396cf6b0d1c84b426aa6c7b5771d4e111393d12d/codex-rs/exec/src/exec_events.rs)
 and [event producer](https://github.com/openai/codex/blob/396cf6b0d1c84b426aa6c7b5771d4e111393d12d/codex-rs/exec/src/event_processor_with_jsonl_output.rs).
+
+### Claude Code and OpenClaw telemetry
+
+`adapters.claude_code.read_usage` reads a recorded single-shot JSON result
+from a fresh session. It uses `modelUsage` to account for subagents and
+rejects results that report any model other than the frozen model. The
+supervisor still verifies the effective configuration and session freshness.
+Claude Code reports input, cache reads, and cache writes separately. Thinking
+tokens are part of the output total when reported. [Claude Code cost tracking](https://code.claude.com/docs/en/agent-sdk/cost-tracking)
+
+`adapters.openclaw.read_usage` reads the OpenClaw `agent exec` process JSON
+envelope. Pin the exact `provider/model` and have the supervisor disable
+fallbacks. The result model alone cannot verify which model served all
+requests. Unavailable input buckets remain unknown because the aggregate
+cannot be reconstructed from only part of the usage. [Pinned OpenClaw result contract](https://github.com/openclaw/openclaw/blob/bbd547f54bfc10efb913b662f6d37e05bba0db19/src/commands/agent-exec-result.ts)

@@ -66,6 +66,7 @@ def normalize_tokens(
     reasoning_output: int | None,
     output_includes_reasoning: bool,
     cache_write_input: int | None = None,
+    add_cache_write_to_input: bool = False,
 ) -> Tokens:
     """Normalize a host's documented counting convention.
 
@@ -74,8 +75,13 @@ def normalize_tokens(
     """
     if cache_write_input is not None and (type(cache_write_input) is not int or cache_write_input < 0):
         raise ValueError("cache write count must be a nonnegative integer or unavailable")
+    if type(add_cache_write_to_input) is not bool:
+        raise ValueError("a boolean cache write convention is required")
+    input_total = _normalize(input_count, cached_input, input_includes_cache)
+    if add_cache_write_to_input:
+        input_total = _normalize(input_total, cache_write_input, False)
     return Tokens(
-        input_total=_normalize(input_count, cached_input, input_includes_cache),
+        input_total=input_total,
         cached_input=cached_input,
         output_total=_normalize(output_count, reasoning_output, output_includes_reasoning),
         reasoning_output=reasoning_output,
