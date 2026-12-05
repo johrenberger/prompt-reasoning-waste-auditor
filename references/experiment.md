@@ -231,3 +231,19 @@ when running from outside that workspace.
 The CLI requires new output files and verifies both frozen schedules before
 reporting. Complete the approved live experiment and independent evidence review
 before publishing any savings claims.
+
+### Signed live host smoke batch
+
+`adapters.smoke.SmokeBatch` covers exactly one run each for Codex, Claude
+Code, and OpenClaw, with no scheduled retries. Set the per-attempt and total
+cost ceilings in micros. An operator reviews the frozen host plan and signs
+`batch.approval_payload()`. The signature binds the plan, canonical ledger
+path, configured supervisor digest, and ceilings. Supply the trusted public
+key and effective supervisor digest independently of the signed request.
+
+`run_next_smoke` verifies the grant before opening the ledger. Use the same
+supervisor-controlled ledger for the full batch and retain it across restarts.
+The supervisor must enforce network and process isolation, bind credentials
+to the approved gateway, and enforce hard limits before provider requests.
+A signed batch does not configure a gateway. Keep unresolved receipts for
+reconciliation before continuing the batch.
