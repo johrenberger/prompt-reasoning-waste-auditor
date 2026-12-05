@@ -117,9 +117,14 @@ cannot be reconstructed from only part of the usage. [Pinned OpenClaw result con
 
 ### Supervised host dispatch
 
-`adapters.supervised.run_next_host` reserves an attempt and sends the trusted
-supervisor a host-specific argument vector, prompt on stdin, frozen model pin,
-and attempt cost ceiling. The supervisor must enforce isolation, run and
+`adapters.supervised.HostPlan` freezes one invocation per scheduled run.
+Its digest binds the host, executable SHA-256, argument vector, model and
+configuration, and prompt digest. Create the ledger with
+`manifest_sha256=plan.sha256` on the trusted supervisor side.
+`run_next_host` checks plan coverage and the ledger binding before reserving
+the next attempt. It sends the trusted supervisor the pinned executable,
+argument vector, prompt on stdin, model pin, and attempt cost ceiling. The
+supervisor verifies the executable before launch and must enforce isolation, run and
 spending ceilings, fresh sessions, pinned effective settings, and output
 limits before returning a terminal capture. The host flags alone do not
 establish those controls. The ledger records actual cost before parsing
