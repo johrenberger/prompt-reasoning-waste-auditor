@@ -28,3 +28,11 @@ allocation, checks tracked production Python across the repository, and handles
 overflow and underflow using an exact ratio. Tests and CI utilities live in `tests/` and
 `tools/`. The feature-branch push checks verify the actual candidate SHA and
 the PR checks verify its merge with the base branch.
+
+## Manifest validation follow-up
+
+The local audit and benchmark CLIs interpret JSON objects with unique field
+names and reject non-JSON numeric constants and excessive nesting. The audit
+schedule entry point checks the required and optional manifest fields before
+constructing a schedule. The existing signed protection, file and allocation
+limits still apply.

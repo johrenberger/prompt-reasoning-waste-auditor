@@ -383,3 +383,53 @@ def test_workspace_nested_paths(tmp_path, monkeypatch):
     assert read(path) == 'fixture'
     assert path.stat().st_mode & 0o777 == 0o600
     exact_error('workspace file required', read, tmp_path)
+
+
+def test_strict_json_documents(tmp_path, monkeypatch):
+    monkeypatch.setenv("AUDITOR_WORKSPACE", str(tmp_path))
+    path = tmp_path / "input.json"
+    for content, message in (
+        ('{"seed":1,"seed":2}', "duplicate JSON object field"),
+        ('{"instructions":[{"status":"PROTECTED","status":"TESTABLE"}]}', "duplicate JSON object field"),
+        ('{"seed":NaN}', "nonstandard JSON numeric constant"),
+        ('{"seed":Infinity}', "nonstandard JSON numeric constant"),
+        ('[' * 65 + '0' + ']' * 65, "JSON nesting exceeds parser limits"),
+    ):
+        path.write_text(content)
+        exact_error(message, load, path)
+    path.write_text('{"outer":{"seed":0},"seed":1}')
+    assert load(path) == {"outer": {"seed": 0}, "seed": 1}
+    literal = '"' + "[{" * 100 + "\\"
+    path.write_text(json.dumps(literal))
+    assert load(path) == literal
+    path.write_text("[" * 64 + "0" + "]" * 64)
+    assert load(path) == json.loads(path.read_text())
+    path.write_text(r'\[')
+    with pytest.raises(json.JSONDecodeError):
+        load(path)
+
+
+def test_schedule_manifest_requires_declared_fields():
+    valid = dict(tasks=["T"], models=["M"], variants=["V"], reps=1, seed=7)
+    assert schedule_manifest(valid) == schedule(**valid)
+    assert schedule_manifest(dict(valid, max_runs=1, experiment_id="frozen")) == (
+        schedule(**valid, max_runs=1, experiment_id="frozen")
+    )
+    for invalid in ([], None, {key: value for key, value in valid.items() if key != "seed"},
+                    dict(valid, unexpected=True)):
+        exact_error("invalid schedule manifest schema", schedule_manifest, invalid)
+
+
+def test_malformed_schedule_creates_no_output(tmp_path, monkeypatch):
+    monkeypatch.setenv("AUDITOR_WORKSPACE", str(tmp_path))
+    manifest = tmp_path / "manifest.json"
+    output = tmp_path / "schedule.json"
+    monkeypatch.setattr(sys, "argv", ["audit", "schedule", str(manifest), str(output)])
+    for content, message in (
+        ('{"tasks":["T"],"models":["M"],"variants":["V"],"reps":1,"seed":1,"seed":2}',
+         "duplicate JSON object field"),
+        ("[]", "invalid schedule manifest schema"),
+    ):
+        manifest.write_text(content)
+        exact_error(message, main)
+        assert not output.exists()

@@ -1,6 +1,7 @@
 """Deterministic local utilities; Python 3.10+, standard library only."""
 import argparse, hashlib, json, random, itertools, math
 import os
+import re
 import stat
 from bisect import bisect_left
 from collections import deque
@@ -11,6 +12,7 @@ from pathlib import Path
 MAX_PATCH_BYTES = 8_388_608
 MAX_PROTECTED_SPANS = 10_000
 MAX_SCHEDULE_LABEL_BYTES = 16_777_216
+MAX_JSON_DEPTH = 64
 
 def require(ok, msg):
     if not ok: raise ValueError(msg)
@@ -167,7 +169,47 @@ def read(p):
         data=stream.read(8_388_609)
     require(len(data)<=8_388_608,'input too large')
     return data.decode('utf-8')
-def load(p):return json.loads(read(p))
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, "duplicate JSON object field")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(_value):
+    raise ValueError("nonstandard JSON numeric constant")
+
+
+def _check_json_depth(data):
+    depth = 0
+    quoted = False
+    # Consume escapes together so escaped quotes never end a string.
+    for match in re.finditer(r'\\.|["{}\[\]]', data, re.DOTALL):
+        token = match.group()
+        if token == '"':
+            quoted = not quoted
+        elif not quoted:
+            if token in ("{", "["):
+                depth += 1
+                require(depth <= MAX_JSON_DEPTH, "JSON nesting exceeds parser limits")
+            elif token in ("}", "]"):
+                depth -= 1
+
+
+def load(p):
+    data = read(p)
+    _check_json_depth(data)
+    return json.loads(data, object_pairs_hook=_unique_object, parse_constant=_reject_json_constant)
+
+
+def schedule_manifest(manifest):
+    required = {"tasks", "models", "variants", "reps", "seed"}
+    allowed = required | {"max_runs", "experiment_id"}
+    require(isinstance(manifest, dict) and required <= manifest.keys() <= allowed, "invalid schedule manifest schema")
+    return schedule(**manifest)
+
+
 def main():
     p=argparse.ArgumentParser();s=p.add_subparsers(dest='cmd',required=True)
     for cmd,args in [('validate',['baseline','inventory']),('patch',['baseline','inventory','edits','output','approval','signature']),('schedule',['manifest','output'])]:
@@ -182,7 +224,7 @@ def main():
         result=patch(read(a.baseline),load(a.inventory),load(a.edits),approval=load(a.approval),signature=bytes.fromhex(read(a.signature).strip()),trusted_key=key)
         with workspace_file(a.output, 'wb') as out:out.write(result.encode())
     elif a.cmd=='schedule':
-        result=schedule(**load(a.manifest))
+        result=schedule_manifest(load(a.manifest))
         with workspace_file(a.output, 'w') as out:out.write(json.dumps(result,indent=2))
     else:print(json.dumps(economics(a.audit,a.baseline,a.optimized)))
 if __name__=='__main__':main()
